@@ -1,5 +1,7 @@
 # Para ti
 
-Una carta en una sola página.
+Una carta.
 
-Ábrela aquí: https://cdn.jsdelivr.net/gh/pedritoooperez7-blip/carta-para-ti@main/index.html
+Ábrela aquí:
+
+https://htmlpreview.github.io/?https://github.com/pedritoooperez7-blip/carta-para-ti/blob/main/index.html
