@@ -6,7 +6,7 @@
     document.documentElement.classList.add("con-nombre");
     if (document.querySelector("script[data-carta-vista]")) return;
     var b = document.createElement("script");
-    b.src = "assets/una-carta.js?v=4";
+    b.src = "assets/una-carta.js?v=8";
     b.dataset.cartaVista = "1";
     document.body.appendChild(b);
   }
