@@ -68,8 +68,14 @@
     var abre = null;
     if (chkProg.checked) {
       if (!fecha.value) return mostrarError("Elige la fecha y hora de apertura.");
+      var ahoraMs = window.Reloj && Reloj.ahora();
+      if (ahoraMs == null && window.Reloj) {
+        await new Promise(function (resolve) { Reloj.cuandoListo(function () { resolve(); }); });
+        ahoraMs = Reloj.ahora();
+      }
+      if (ahoraMs == null) return mostrarError("No se pudo comprobar la hora. Revisa tu conexión e inténtalo otra vez.");
       abre = new Date(fecha.value).toISOString();
-      if (Date.parse(abre) <= Date.now()) return mostrarError("La fecha de apertura tiene que ser en el futuro.");
+      if (Date.parse(abre) <= ahoraMs) return mostrarError("La fecha de apertura tiene que ser en el futuro.");
     }
 
     var carta = { d: de, p: para, t: t, a: abre, c: new Date().toISOString() };

@@ -2,7 +2,7 @@
   --ink: #3a241c; --rose: #8c3a4a; --gold: #c6a15b;
   --cream: #f7f0e6; --night: #14080e; --muted: #7a5a48;
 }
-* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
 body {
   min-height: 100vh; min-height: 100dvh;
   font-family: "Cormorant Garamond", Georgia, "Times New Roman", serif;
@@ -158,6 +158,11 @@ html.abierta .espera { display: none !important; }
   text-transform: uppercase; color: var(--gold);
 }
 .espera .abre { margin-top: 14px; font-style: italic; font-size: 18px; color: var(--cream); }
+.espera .reloj-btn {
+  margin-top: 16px; border: 1px solid var(--gold); border-radius: 999px;
+  background: transparent; color: var(--cream); font: inherit; font-size: 18px;
+  padding: 8px 18px; cursor: pointer;
+}
 html.abierta:not(.con-nombre) .carta-wrap,
 html.abierta:not(.con-nombre) .pie { display: none !important; }
 .puerta {

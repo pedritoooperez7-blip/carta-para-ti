@@ -1,4 +1,5 @@
 // La carta va cifrada dentro del # de la URL. La llave no viaja en el enlace.
+// Si hay fecha de apertura, va aparte (3.) para poder mostrar la cuenta atrás antes de la llave.
 (function () {
   var MAX_TEXTO = 1500;
   var MAX_NOMBRE = 60;
@@ -19,20 +20,63 @@
     } catch (e) { return ""; }
   }
 
+  function aBase64Url(str) {
+    var bytes = new TextEncoder().encode(str);
+    var bin = "";
+    for (var i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function deBase64Url(str) {
+    if (typeof str !== "string" || !/^[A-Za-z0-9_-]+$/.test(str) || str.length > 500) {
+      throw new Error("formato");
+    }
+    var b = str.replace(/-/g, "+").replace(/_/g, "/");
+    while (b.length % 4) b += "=";
+    var bin = atob(b);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  function partir(hash) {
+    if (typeof hash !== "string") throw new Error("formato");
+    if (hash.slice(0, 2) === "2.") {
+      if (hash.length > 12000) throw new Error("formato");
+      return { meta: null, blob: hash.slice(2) };
+    }
+    if (hash.slice(0, 2) === "3.") {
+      if (hash.length > 13000) throw new Error("formato");
+      var resto = hash.slice(2);
+      var punto = resto.indexOf(".");
+      if (punto < 1) throw new Error("formato");
+      var meta = JSON.parse(deBase64Url(resto.slice(0, punto)));
+      if (!meta || typeof meta !== "object" || Array.isArray(meta)) throw new Error("formato");
+      if (meta.a != null && (typeof meta.a !== "string" || isNaN(Date.parse(meta.a)))) throw new Error("fecha");
+      if (meta.d != null && (typeof meta.d !== "string" || meta.d.length > MAX_NOMBRE)) throw new Error("formato");
+      return { meta: meta, blob: resto.slice(punto + 1) };
+    }
+    throw new Error("formato");
+  }
+
   async function codificar(carta, llave) {
     if (!window.Caja) throw new Error("caja");
     var json = JSON.stringify(carta);
     var pack = await Caja.cifrarTexto(llave, json);
-    return "2." + Caja.empaquetar(pack);
+    var blob = Caja.empaquetar(pack);
+    if (carta.a) {
+      var meta = aBase64Url(JSON.stringify({ a: carta.a, d: carta.d }));
+      return "3." + meta + "." + blob;
+    }
+    return "2." + blob;
   }
 
   async function decodificar(hash, llave) {
     if (!window.Caja) throw new Error("caja");
-    if (typeof hash !== "string" || hash.slice(0, 2) !== "2." || hash.length > 12000) {
-      throw new Error("formato");
-    }
-    var pack = Caja.desempaquetar(hash.slice(2));
-    var c = JSON.parse(await Caja.descifrarTexto(llave, pack));
+    var partes = partir(hash);
+    var c = JSON.parse(await Caja.descifrarTexto(llave, Caja.desempaquetar(partes.blob)));
     if (!c || typeof c.d !== "string" || typeof c.p !== "string" || typeof c.t !== "string") {
       throw new Error("carta");
     }
@@ -61,6 +105,7 @@
     MAX_NOMBRE: MAX_NOMBRE,
     codificar: codificar,
     decodificar: decodificar,
+    partir: partir,
     enlaceDe: enlaceDe,
     extraerCodigo: extraerCodigo,
     misCartas: misCartas,

@@ -1,10 +1,20 @@
 (function () {
   var app = document.getElementById("app");
+  var espera = document.getElementById("espera");
+  var main = document.querySelector("main");
   var fallos = 0;
+  var idCuenta = 0;
+
+  function vistaCuenta(activa) {
+    if (espera) espera.hidden = !activa;
+    if (main) main.hidden = activa;
+  }
 
   function limpiar() { app.replaceChildren(); }
 
   function mensaje(titulo, texto) {
+    if (idCuenta) clearInterval(idCuenta);
+    vistaCuenta(false);
     limpiar();
     var t = document.createElement("div");
     t.className = "tarjeta";
@@ -26,6 +36,8 @@
   }
 
   function pintarCarta(c) {
+    if (idCuenta) clearInterval(idCuenta);
+    vistaCuenta(false);
     limpiar();
     document.title = "Para " + c.p;
     var art = document.createElement("article");
@@ -50,67 +62,121 @@
     app.appendChild(art);
   }
 
-  function contar(c, hasta) {
-    limpiar();
-    var box = document.createElement("section");
-    box.className = "tarjeta cuenta-propia";
-    var k = document.createElement("p");
-    k.className = "sub";
-    k.textContent = "Esta carta se abre en";
-    var h = document.createElement("h1");
-    h.textContent = "Tienes una carta";
-    var fila = document.createElement("div");
-    fila.className = "cuenta";
-    fila.setAttribute("role", "timer");
-    var unidades = { d: "días", h: "horas", m: "minutos", s: "segundos" };
-    var valores = {};
-    ["d", "h", "m", "s"].forEach(function (u) {
-      var cel = document.createElement("div");
-      var b = document.createElement("b");
-      valores[u] = b;
-      var s = document.createElement("span");
-      s.textContent = unidades[u];
-      cel.appendChild(b);
-      cel.appendChild(s);
-      fila.appendChild(cel);
-    });
-    var fecha = document.createElement("p");
-    fecha.className = "ayuda";
-    fecha.textContent = "Se abre el " + new Date(hasta).toLocaleString("es", { dateStyle: "long", timeStyle: "short" });
-    box.appendChild(k);
-    box.appendChild(h);
-    box.appendChild(fila);
-    box.appendChild(fecha);
-    app.appendChild(box);
-
-    function tick() {
-      var ms = Date.parse(hasta) - Date.now();
-      if (ms <= 0) { clearInterval(id); pintarCarta(c); return; }
-      var seg = Math.floor(ms / 1000);
-      var d = Math.floor(seg / 86400);
-      var h2 = Math.floor((seg % 86400) / 3600);
-      var m = Math.floor((seg % 3600) / 60);
-      var sg = seg % 60;
-      valores.d.textContent = d;
-      valores.h.textContent = String(h2).padStart(2, "0");
-      valores.m.textContent = String(m).padStart(2, "0");
-      valores.s.textContent = String(sg).padStart(2, "0");
+  function textoCuando(iso) {
+    var t = Date.parse(iso);
+    if (window.APERTURA_EN && Math.abs(t - window.APERTURA_EN) < 120000) {
+      return "31 de diciembre de 2026, a las 12 de la noche, hora de Cuba";
     }
-    tick();
-    var id = setInterval(tick, 1000);
+    var d = new Date(t);
+    var fecha = new Intl.DateTimeFormat("es", { day: "numeric", month: "long", year: "numeric" }).format(d);
+    var hora = new Intl.DateTimeFormat("es", { hour: "numeric", minute: "2-digit" }).format(d);
+    return fecha + ", a las " + hora;
+  }
+
+  function dos(n) { return String(n).padStart(2, "0"); }
+
+  function mostrarEspera(de, hasta) {
+    if (!espera) return function () { return true; };
+    espera.hidden = false;
+    if (main) main.hidden = true;
+    document.title = "Esta carta es para ti";
+    var deEl = document.getElementById("de-amor");
+    if (deEl) deEl.textContent = de ? "con amor de " + de : "con amor";
+    var abre = document.getElementById("abre");
+    if (abre) abre.textContent = textoCuando(hasta);
+    var nodos = {
+      d: espera.querySelector('[data-u="d"]'),
+      h: espera.querySelector('[data-u="h"]'),
+      m: espera.querySelector('[data-u="m"]'),
+      s: espera.querySelector('[data-u="s"]')
+    };
+    var fin = Date.parse(hasta);
+    return function (ahora) {
+      var ms = fin - ahora;
+      if (ms <= 0) return true;
+      var seg = Math.floor(ms / 1000);
+      if (nodos.d) nodos.d.textContent = String(Math.floor(seg / 86400));
+      if (nodos.h) nodos.h.textContent = dos(Math.floor((seg % 86400) / 3600));
+      if (nodos.m) nodos.m.textContent = dos(Math.floor((seg % 3600) / 60));
+      if (nodos.s) nodos.s.textContent = dos(seg % 60);
+      return false;
+    };
+  }
+
+  function sinHora() {
+    if (espera) espera.hidden = false;
+    if (main) main.hidden = true;
+    var deEl = document.getElementById("de-amor");
+    if (deEl && !deEl.textContent) deEl.textContent = "con amor";
+    var abre = document.getElementById("abre");
+    if (abre) abre.textContent = "Conéctate a internet para comprobar la hora. Cambiar el reloj del teléfono no abre la carta.";
+    if (document.getElementById("reintentar-reloj")) return;
+    var b = document.createElement("button");
+    b.id = "reintentar-reloj";
+    b.type = "button";
+    b.className = "reloj-btn";
+    b.textContent = "Comprobar la hora";
+    b.style.marginTop = "16px";
+    b.addEventListener("click", function () {
+      b.disabled = true;
+      Reloj.reintentar().then(function () { location.reload(); }).catch(function () { b.disabled = false; });
+    });
+    if (abre && abre.parentNode) abre.parentNode.insertBefore(b, abre.nextSibling);
+  }
+
+  function vigilar(de, hasta, alCumplir) {
+    if (idCuenta) clearInterval(idCuenta);
+    var tick = mostrarEspera(de, hasta);
+    function paso() {
+      var ahora = Reloj.ahora();
+      if (ahora == null) return;
+      if (tick(ahora)) {
+        clearInterval(idCuenta);
+        idCuenta = 0;
+        alCumplir();
+      }
+    }
+    paso();
+    idCuenta = setInterval(paso, 1000);
+  }
+
+  function horaServidor() {
+    return new Promise(function (resolve) {
+      if (!window.Reloj) return resolve(null);
+      Reloj.cuandoListo(function () { resolve(Reloj.ahora()); });
+    });
+  }
+
+  function abrirConLlave(codigo, llave) {
+    return ParaTi.decodificar(codigo, llave).then(function (c) {
+      return horaServidor().then(function (ahora) {
+        if (ahora == null) {
+          sinHora();
+          return;
+        }
+        if (c.a && Date.parse(c.a) > ahora) {
+          vigilar(c.d, c.a, function () { pintarCarta(c); });
+          return;
+        }
+        pintarCarta(c);
+      });
+    });
   }
 
   function pedirLlave(codigo, previa) {
+    if (idCuenta) clearInterval(idCuenta);
+    if (idCuenta) clearInterval(idCuenta);
+    vistaCuenta(false);
     limpiar();
     var box = document.createElement("form");
     box.className = "tarjeta";
     box.setAttribute("autocomplete", "off");
     var h = document.createElement("h1");
-    h.textContent = "Esta carta tiene llave";
-    h.style.fontSize = "40px";
+    h.textContent = "Escribe la llave";
+    h.style.fontSize = "48px";
     var p = document.createElement("p");
     p.className = "ayuda";
-    p.textContent = "El enlace solo no alcanza. Escribe la llave que te enviaron aparte.";
+    p.textContent = "La cuenta atrás ya terminó. La llave abre el sobre. El enlace solo no alcanza.";
     var input = document.createElement("input");
     input.className = "enlace";
     input.maxLength = 80;
@@ -144,17 +210,15 @@
       if (llave.length < 8) { fallo.hidden = false; return; }
       ocupado = true;
       boton.disabled = true;
+      boton.textContent = "Abriendo…";
       fallo.hidden = true;
       var pausa = Math.min(fallos, 6) * 500;
       setTimeout(function () {
-        ParaTi.decodificar(codigo, llave).then(function (c) {
-          fallos = 0;
-          if (c.a && Date.parse(c.a) > Date.now()) contar(c, c.a);
-          else pintarCarta(c);
-        }).catch(function () {
+        abrirConLlave(codigo, llave).catch(function () {
           fallos += 1;
           ocupado = false;
           boton.disabled = false;
+          boton.textContent = "Abrir";
           fallo.hidden = false;
           input.select();
         });
@@ -167,21 +231,44 @@
     mensaje("Esta carta no tiene contenido", "El enlace parece incompleto. Pide a quien te la envió que lo vuelva a copiar.");
     return;
   }
-  if (codigo.slice(0, 2) !== "2.") {
+  if (codigo.slice(0, 2) !== "2." && codigo.slice(0, 2) !== "3.") {
     mensaje("Este enlace ya no se puede abrir", "Las cartas antiguas iban escritas dentro del propio enlace. Pide una carta nueva.");
     return;
   }
+
+  var partes;
+  try { partes = ParaTi.partir(codigo); }
+  catch (e) {
+    mensaje("Esta carta no tiene contenido", "El enlace parece incompleto. Pide a quien te la envió que lo vuelva a copiar.");
+    return;
+  }
+
   var pendiente = "";
   try {
     pendiente = sessionStorage.getItem("para-ti:llave-lectura") || "";
     sessionStorage.removeItem("para-ti:llave-lectura");
   } catch (e) {}
-  if (pendiente) {
-    ParaTi.decodificar(codigo, pendiente).then(function (c) {
-      if (c.a && Date.parse(c.a) > Date.now()) contar(c, c.a);
-      else pintarCarta(c);
-    }).catch(function () { pedirLlave(codigo, ""); });
-    return;
+
+  function despuesDeLaCuenta() {
+    if (pendiente) {
+      abrirConLlave(codigo, pendiente).catch(function () { pedirLlave(codigo, ""); });
+      return;
+    }
+    pedirLlave(codigo, "");
   }
-  pedirLlave(codigo, "");
+
+  horaServidor().then(function (ahora) {
+    if (ahora == null) {
+      sinHora();
+      return;
+    }
+    var meta = partes.meta;
+    var cuando = meta && meta.a ? Date.parse(meta.a) : NaN;
+    var nombre = meta && typeof meta.d === "string" ? meta.d : "";
+    if (cuando && cuando > ahora) {
+      vigilar(nombre, meta.a, despuesDeLaCuenta);
+      return;
+    }
+    despuesDeLaCuenta();
+  });
 })();

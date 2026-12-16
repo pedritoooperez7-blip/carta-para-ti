@@ -1,5 +1,6 @@
 // Se abre a las 12 de la noche del 31 de diciembre de 2026, hora de Cuba.
 // Eso es el instante en que el reloj de La Habana marca las 00:00 del 1 de enero.
+// La clase "abierta" la pone cuenta.js solo cuando la hora del sitio ya llegó.
 (function () {
   function medianocheCuba(anio, mes, dia) {
     var objetivo = Date.UTC(anio, mes - 1, dia, 0, 0, 0);
@@ -26,8 +27,4 @@
   }
 
   window.APERTURA_EN = medianocheCuba(2027, 1, 1);
-
-  if (Date.now() >= window.APERTURA_EN) {
-    document.documentElement.classList.add("abierta");
-  }
 })();
