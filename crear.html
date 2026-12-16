@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob:; media-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'" />
+<meta name="referrer" content="no-referrer" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#14080e" />
+<meta name="description" content="Escribe tu propia carta y comparte un enlace privado. Sin cuentas." />
+<meta name="robots" content="index, follow" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Para ti" />
+<meta property="og:locale" content="es_ES" />
+<meta property="og:title" content="Escribe tu propia carta" />
+<meta property="og:description" content="Escribe tu propia carta y comparte un enlace privado. Sin cuentas." />
+<meta property="og:url" content="https://pedritoooperez7-blip.github.io/carta-para-ti/crear.html" />
+<meta property="og:image" content="https://pedritoooperez7-blip.github.io/carta-para-ti/assets/og-image.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Para ti: cartas escritas con amor" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Escribe tu propia carta" />
+<meta name="twitter:description" content="Escribe tu propia carta y comparte un enlace privado. Sin cuentas." />
+<meta name="twitter:image" content="https://pedritoooperez7-blip.github.io/carta-para-ti/assets/og-image.png" />
+<link rel="canonical" href="https://pedritoooperez7-blip.github.io/carta-para-ti/crear.html" />
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+<link rel="manifest" href="assets/site.webmanifest" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Great+Vibes&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="assets/carta.css?v=4" />
+<link rel="stylesheet" href="assets/crear.css?v=2" />
+<title>Escribe tu propia carta · Para ti</title>
+</head>
+<body>
+<main class="pagina">
+  <div>
+    <h1>Escribe tu carta</h1>
+    <p class="sub">Un enlace privado, sin cuentas</p>
+
+    <section class="tarjeta">
+      <form id="form" novalidate>
+        <div class="campo">
+          <label for="de">Tu nombre</label>
+          <input id="de" name="de" maxlength="60" autocomplete="given-name" required />
+        </div>
+        <div class="campo">
+          <label for="para">Para quién es</label>
+          <input id="para" name="para" maxlength="60" required />
+        </div>
+        <div class="campo">
+          <label for="texto">Tu carta</label>
+          <textarea id="texto" name="texto" required></textarea>
+          <span id="contador" class="ayuda">0 / 1500</span>
+        </div>
+        <div class="campo">
+          <label for="llave">Llave de la carta</label>
+          <input id="llave" name="llave" maxlength="80" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required />
+          <span class="ayuda">No va dentro del enlace. Envíala en otro mensaje. Quien solo tenga el enlace no puede leer la carta.</span>
+          <button id="generar-llave" class="btn secundario" type="button">Generar una llave segura</button>
+        </div>
+        <div class="campo">
+          <label class="check"><input type="checkbox" id="prog" /> Programar la apertura</label>
+          <div id="fecha-wrap" hidden>
+            <label for="fecha">Se abre a partir de</label>
+            <input id="fecha" type="datetime-local" />
+            <p class="ayuda">Hasta esa hora verá una cuenta atrás, si también tiene la llave. No envíes la llave antes del día en que quieras que la lea: con la llave, el reloj del teléfono se puede adelantar.</p>
+          </div>
+        </div>
+        <p id="aviso" class="ayuda" aria-live="polite"></p>
+        <div class="fila"><button class="btn" type="submit">Generar enlace</button></div>
+      </form>
+
+      <div id="resultado" class="resultado" hidden>
+        <p>El enlace no incluye la carta ni la llave. Cópialos por separado:</p>
+        <label class="ayuda" for="enlace">Enlace</label>
+        <input id="enlace" class="enlace" readonly style="width:100%" />
+        <label class="ayuda" for="llave-salida">Llave</label>
+        <input id="llave-salida" class="enlace" readonly style="width:100%" autocomplete="off" spellcheck="false" />
+        <div class="fila">
+          <button id="copiar" class="btn" type="button">Copiar enlace</button>
+          <button id="copiar-llave" class="btn secundario" type="button">Copiar llave</button>
+          <a id="wa" class="btn secundario" target="_blank" rel="noopener noreferrer">Enviar enlace por WhatsApp</a>
+        </div>
+        <p class="legal">
+          <strong>Antes de enviarla:</strong> manda el enlace y la llave en mensajes distintos. Quien solo tenga uno de los dos no puede leerla. No podemos borrar una carta ya enviada. Si la cambias, genera un enlace nuevo y una llave nueva.
+        </p>
+      </div>
+    </section>
+
+    <section class="tarjeta">
+      <h2 style="font-size:24px;margin-bottom:10px;color:var(--gold)">Mis cartas</h2>
+      <p class="ayuda" style="margin-bottom:12px">El enlace y la llave se guardan solo en este navegador, para que puedas reenviarlos. Quien no tenga la llave no lee la carta.</p>
+      <ul id="lista" class="lista"></ul>
+      <p id="sin-cartas" class="vacio">Todavía no has creado ninguna carta.</p>
+    </section>
+
+    <p class="legal" style="text-align:center"><a href="index.html" style="color:var(--gold)">← Volver a las cartas</a></p>
+  </div>
+</main>
+<script src="assets/caja.js?v=1"></script>
+<script src="assets/share.js?v=4"></script>
+<script src="assets/crear.js?v=4"></script>
+<script src="assets/banner.js"></script>
+<script src="assets/pwa.js"></script>
+</body>
+</html>
