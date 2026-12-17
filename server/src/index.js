@@ -112,6 +112,8 @@ app.post("/api/login", wrap(async (req, res) => {
   const { rows } = await pool.query("select id, usuario, clave_hash from usuarios where usuario = $1", [usuario]);
   const ok = rows[0] && (await bcrypt.compare(clave, rows[0].clave_hash));
   if (!ok) {
+    // Solo se guarda la hora del intento fallido: ni usuario, ni IP, ni contraseña.
+    await pool.query("insert into intentos_login default values");
     reg.n += 1;
     if (reg.n >= 5) { reg.hasta = Date.now() + 15 * 60 * 1000; reg.n = 0; }
     intentos.set(llave, reg);
@@ -157,6 +159,35 @@ app.get("/api/mis-cartas", auth, wrap(async (req, res) => {
     [req.usuario.id]
   );
   res.json(rows);
+}));
+
+app.get("/api/panel", auth, wrap(async (req, res) => {
+  if (req.usuario.usuario !== process.env.ADMIN_USER) return res.status(403).json({ error: "prohibido" });
+  const c = (await pool.query(
+    `select count(*)::int as total,
+            count(*) filter (where tipo = 'sobre')::int as sobres,
+            count(*) filter (where tipo = 'libre')::int as libres,
+            count(*) filter (where tipo = 'libre' and creado >= date_trunc('day', now() at time zone 'America/Havana') at time zone 'America/Havana')::int as hoy,
+            count(*) filter (where tipo = 'libre' and creado >= now() - interval '7 days')::int as semana,
+            count(*) filter (where abre_en <= now())::int as abiertas,
+            count(*) filter (where abre_en > now())::int as pendientes
+     from cartas`
+  )).rows[0];
+  const e = (await pool.query("select pg_database_size(current_database())::bigint as bytes")).rows[0];
+  const s = (await pool.query(
+    `select (select count(*)::int from intentos_login where creado >= now() - interval '24 hours') as fallidos,
+            (select count(*)::int from sesiones where expira > now()) as activas`
+  )).rows[0];
+  const LIMITE_BYTES = 500 * 1024 * 1024;
+  const bytes = Number(e.bytes);
+  const dias = Math.max(0, Math.floor((Date.parse(APERTURA_ISO()) - Date.now()) / 86400000));
+  res.json({
+    cartas: { total: c.total, sobres: c.sobres, libres: c.libres, creadasHoy: c.hoy, creadasSemana: c.semana },
+    aperturas: { abiertas: c.abiertas, pendientes: c.pendientes, diasParaApertura: dias, fechaApertura: APERTURA_ISO() },
+    espacio: { bytesBase: bytes, limiteVolumenMB: 500, porcentajeVolumen: Number((bytes / LIMITE_BYTES * 100).toFixed(1)) },
+    seguridad: { intentosFallidos24h: s.fallidos, sesionesActivas: s.activas },
+    generado: new Date().toISOString()
+  });
 }));
 
 app.post("/api/cartas", auth, wrap(async (req, res) => {

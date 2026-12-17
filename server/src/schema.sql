@@ -30,3 +30,9 @@ create table if not exists fotos (
   pack jsonb not null,
   primary key (carta_id, n)
 );
+
+create table if not exists intentos_login (
+  id bigserial primary key,
+  creado timestamptz not null default now()
+);
+create index if not exists intentos_login_creado on intentos_login (creado);
