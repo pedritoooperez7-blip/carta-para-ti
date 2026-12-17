@@ -1,0 +1,89 @@
+"use strict";
+
+const CACHE_PREFIX = "carta-para-ti-shell-";
+const CACHE_NAME = CACHE_PREFIX + "v1";
+const REVALIDATE_AFTER_MS = 5 * 60 * 1000;
+const SHELL_URLS = [
+  "/",
+  "/index.html",
+  "/css/app.css",
+  "/js/config.js",
+  "/js/caja.js",
+  "/js/app.js",
+  "/assets/favicon.svg",
+  "/assets/apple-touch-icon.png",
+  "/assets/icon-192.png",
+  "/assets/icon-512.png",
+  "/assets/site.webmanifest"
+];
+const SHELL_PATHS = new Set(SHELL_URLS);
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(SHELL_URLS))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((names) => Promise.all(names
+        .filter((name) => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME)
+        .map((name) => caches.delete(name))))
+      .then(() => self.clients.claim())
+  );
+});
+
+function cacheResponse(cache, request, response) {
+  const headers = new Headers(response.headers);
+  headers.set("X-SW-Cached-At", String(Date.now()));
+  const stored = new Response(response.clone().body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: headers
+  });
+  return cache.put(request, stored);
+}
+
+function serveShellAsset(request) {
+  return caches.open(CACHE_NAME).then((cache) => cache.match(request).then((cached) => {
+    const cachedAt = cached && Number(cached.headers.get("X-SW-Cached-At"));
+    const isFresh = Number.isFinite(cachedAt) && Date.now() - cachedAt < REVALIDATE_AFTER_MS;
+    if (cached && isFresh) return cached;
+
+    return fetch(request).then((response) => {
+      if (response.ok) return cacheResponse(cache, request, response).then(() => response);
+      return cached || response;
+    }).catch((error) => {
+      if (cached) return cached;
+      throw error;
+    });
+  }));
+}
+
+function serveNavigation(request) {
+  return fetch(request).then((response) => {
+    if (!response.ok) return response;
+    return caches.open(CACHE_NAME)
+      .then((cache) => cache.put("/index.html", response.clone()))
+      .then(() => response);
+  }).catch(() => caches.match("/index.html").then((cached) => cached || Response.error()));
+}
+
+self.addEventListener("fetch", (event) => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== "GET" || url.origin !== self.location.origin ||
+      request.headers.has("Authorization") || url.pathname.startsWith("/api/")) return;
+
+  if (request.mode === "navigate" && (url.pathname === "/" || url.pathname === "/index.html")) {
+    event.respondWith(serveNavigation(request));
+    return;
+  }
+
+  if (SHELL_PATHS.has(url.pathname) && url.pathname !== "/" && url.pathname !== "/index.html") {
+    event.respondWith(serveShellAsset(request));
+  }
+});

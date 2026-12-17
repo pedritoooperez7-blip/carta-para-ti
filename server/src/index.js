@@ -336,7 +336,7 @@ app.delete("/api/cartas/:id", auth, wrap(async (req, res) => {
 app.use(express.static(fileURLToPath(new URL("../../docs/", import.meta.url)), {
   maxAge: "5m",
   setHeaders(res, filePath) {
-    res.setHeader("Cache-Control", filePath.endsWith("/index.html")
+    res.setHeader("Cache-Control", filePath.endsWith("/index.html") || filePath.endsWith("/service-worker.js")
       ? "no-cache"
       : "public, max-age=300");
   }
