@@ -8,13 +8,16 @@
   var MIS_LLAVES = "carta-mis-llaves";
   var $app = document.getElementById("app");
   var $nav = document.getElementById("nav");
-  var offset = 0;          // diferencia entre el reloj del servidor y el del teléfono
-  var limpiar = null;      // para parar temporizadores al cambiar de pantalla
+  var offset = 0;
+  var limpiar = null;
 
   function esc(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&")
+      .replace(/</g, "<")
+      .replace(/>/g, ">")
+      .replace(/"/g, """)
+      .replace(/'/g, "&#39;");
   }
   function ahora() { return Date.now() + offset; }
   function sesion() { return localStorage.getItem(TOKEN); }
@@ -74,7 +77,6 @@
       }
       pintar(d);
     }
-    // Si ya pasó al pintar, no arranques un temporizador ni recargues.
     if (f <= ahora()) {
       el.innerHTML = '<p class="sub">Ya se pueden abrir</p>';
       return function () {};
@@ -112,8 +114,6 @@
       return fn.apply(null, arguments);
     };
   }
-
-  // ---------- Pantallas ----------
 
   function vistaInicio() {
     if (!sesion()) {
@@ -336,7 +336,6 @@
     });
   }
 
-  // Convierte "YYYY-MM-DDTHH:MM" (hora de Cuba) a ISO UTC, calculando el desfase con Intl.
   function cubaAISO(valor) {
     var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(valor || "");
     if (!m) return null;
@@ -372,7 +371,6 @@
     return Promise.resolve();
   }
 
-  // Llamar siempre directamente desde el clic (requisito de iOS).
   function compartir(datos, copia, aviso) {
     if (navigator.share) {
       navigator.share(datos).then(function () { aviso.hidden = true; })
@@ -540,7 +538,6 @@
     });
   }
 
-  // Música
   var audio = document.getElementById("musica");
   var btnMusica = document.getElementById("btn-musica");
   btnMusica.addEventListener("click", function () {
