@@ -14,7 +14,10 @@ const SHELL_URLS = [
   "/assets/apple-touch-icon.png",
   "/assets/icon-192.png",
   "/assets/icon-512.png",
-  "/assets/site.webmanifest"
+  "/assets/site.webmanifest",
+  "/assets/fonts/cormorant-garamond-latin.woff2",
+  "/assets/fonts/cormorant-garamond-italic-latin.woff2",
+  "/assets/fonts/great-vibes-latin.woff2"
 ];
 const SHELL_PATHS = new Set(SHELL_URLS);
 
