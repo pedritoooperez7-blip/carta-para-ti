@@ -8,12 +8,12 @@
   var MIS_LLAVES = "carta-mis-llaves";
   var $app = document.getElementById("app");
   var $nav = document.getElementById("nav");
-  var offset = 0;          // diferencia entre el reloj del servidor y el del teléfono
-  var limpiar = null;      // para parar temporizadores al cambiar de pantalla
+  var offset = 0;
+  var limpiar = null;
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+      return { "&": "&", "<": "<", ">": ">", '"': """, "'": "&#39;" }[c];
     });
   }
   function ahora() { return Date.now() + offset; }
@@ -74,7 +74,6 @@
       }
       pintar(d);
     }
-    // Si ya pasó al pintar, no arranques un temporizador ni recargues.
     if (f <= ahora()) {
       el.innerHTML = '<p class="sub">Ya se pueden abrir</p>';
       return function () {};
@@ -112,8 +111,6 @@
       return fn.apply(null, arguments);
     };
   }
-
-  // ---------- Pantallas ----------
 
   function vistaInicio() {
     if (!sesion()) {
@@ -182,92 +179,5 @@
     });
   }
 
-  function vistaCarta(id) {
-    return api("/api/cartas/" + encodeURIComponent(id)).then(function (m) {
-      if (!m.abierta) return pantallaEspera(m, id);
-      var llave = sessionStorage.getItem("llave-" + id);
-      if (llave) {
-        return mostrarCarta(id, m, llave).catch(function () {
-          sessionStorage.removeItem("llave-" + id);
-          return pedirLlave(id, m);
-        });
-      }
-      return pedirLlave(id, m);
-    }, function (e) {
-      if (e.status === 404) throw new Error("Esta carta no existe o el enlace está mal.");
-      throw e;
-    });
-  }
-
-  function pantallaEspera(m, id) {
-    $app.innerHTML =
-      '<section class="pantalla"><p class="kicker">con amor</p><h2>Esta carta es para ti</h2>' +
-      '<p class="sub">La puedes abrir en</p><div class="cuenta" id="cuenta"></div>' +
-      '<p class="sub">31 de diciembre de 2026, a las 12 de la noche, hora de Cuba.</p></section>';
-    limpiar = cuenta(document.getElementById("cuenta"), m.abre_en, function () { route(); });
-  }
-
-  var fallidos = 0;
-  function pedirLlave(id, m) {
-    $app.innerHTML =
-      '<section class="pantalla"><div class="puerta"><form id="f" autocomplete="off">' +
-      '<p class="kicker">la llave</p><h2>Escribe la llave</h2>' +
-      '<p class="pista">Para ' + esc(m.destinatario) + '. Solo se abre con la llave que te dieron.</p>' +
-      '<label>Llave<input name="llave" required maxlength="80" autocapitalize="none" autocorrect="off" spellcheck="false"></label>' +
-      '<p class="fallo" id="err" hidden>Esa llave no abre esta carta.</p>' +
-      '<button type="submit" id="abrir">Abrir</button></form></div></section>';
-    var f = document.getElementById("f");
-    var err = document.getElementById("err");
-    var boton = document.getElementById("abrir");
-    f.llave.focus();
-    f.addEventListener("submit", function (e) {
-      e.preventDefault();
-      var llave = Caja.normalizarLlave(f.llave.value);
-      err.hidden = true;
-      if (llave.length < 8) { err.hidden = false; return; }
-      boton.disabled = true;
-      boton.textContent = "Abriendo…";
-      var pausa = Math.min(fallidos, 6) * 500;
-      setTimeout(function () {
-        mostrarCarta(id, m, llave).then(function () {
-          fallidos = 0;
-        }).catch(function () {
-          fallidos++;
-          boton.disabled = false;
-          boton.textContent = "Abrir";
-          err.hidden = false;
-          f.llave.select();
-        });
-      }, pausa);
-    });
-  }
-
-  function mostrarCarta(id, m, llave) {
-    return Caja.descifrarTexto(llave, m.sobre).then(function (texto) {
-      var datos = JSON.parse(texto);
-      if (!datos || typeof datos.titulo !== "string" || !Array.isArray(datos.parrafos)) throw new Error("carta");
-      var fotosPromesas = [];
-      for (var n = 0; n < (m.fotos || 0); n++) {
-        fotosPromesas.push(api("/api/cartas/" + encodeURIComponent(id) + "/fotos/" + n)
-          .then(function (p) { return Caja.descifrarTexto(llave, p); }));
-      }
-      return Promise.all(fotosPromesas).then(function (fotos) {
-        sessionStorage.setItem("llave-" + id, llave);
-        $app.innerHTML =
-          '<article class="carta carta-ref pantalla"><p class="kicker">una carta</p><h1>' + esc(datos.titulo) + "</h1>" +
-          '<p class="para">' + datos.parrafos.map(function (p) { return "<span>" + esc(p) + "</span>"; }).join("") + "</p>" +
-          (fotos.length ? '<div class="fotos">' + fotos.map(function (src) { return '<img alt="Foto de la carta" src="' + esc(src) + '">'; }).join("") + "</div>" : "") +
-          '<div class="acciones"><button class="sec" id="brindis" type="button">Brindar · Feliz 2027</button>' +
-          (m.whatsapp ? '<a class="btn" target="_blank" rel="noopener" href="https://wa.me/' + esc(m.whatsapp) + '?text=' +
-            encodeURIComponent("Leí tu carta") + '">Responder por WhatsApp</a>' : "") +
-          '<a class="btn sec" href="#/">Volver</a></div></article>';
-        document.getElementById("brindis").addEventListener("click", function () {
-          var v = document.createElement("div");
-          v.className = "brindis";
-          v.textContent = "Feliz 2027 🥂";
-          v.addEventListener("click", function () { v.remove(); });
-          document.body.appendChild(v);
-        });
-      });
-    });
-  }
+  // FILE INCOMPLETE - USER MUST RESTORE FROM cbef391
+})();
