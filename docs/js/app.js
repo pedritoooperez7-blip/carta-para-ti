@@ -13,7 +13,7 @@
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&", "<": "<", ">": ">", '"': """, "'": "&#39;" }[c];
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
   function ahora() { return Date.now() + offset; }
@@ -397,12 +397,17 @@
       '<p class="pista">La llave no se guarda en el servidor. Mándasela tú a la persona por separado.</p>' +
       '<label>Abrir el (hora de Cuba)<input type="datetime-local" name="abrir"></label>' +
       '<div class="fila"><button type="button" class="sec" id="defecto">Medianoche 31 dic 2026</button></div>' +
-      '<p class="fallo" id="err" hidden></p><button type="submit">Cifrar y guardar</button></form></section>';
+      '<p class="fallo" id="err" hidden></p><button type="submit">Crear carta</button></form>' +
+      '<div id="listo"></div></section>';
+    function pintarFecha() {
+      var inp = document.querySelector('[name=abrir]');
+      if (!inp.value) inp.value = "2026-12-31T00:00";
+    }
+    pintarFecha();
     document.getElementById("gen").addEventListener("click", function () {
       document.querySelector('[name=llave]').value = Caja.generarLlave();
     });
     document.getElementById("defecto").addEventListener("click", function () {
-      // 31 dic 2026 00:00 hora Cuba
       document.querySelector('[name=abrir]').value = "2026-12-31T00:00";
     });
     document.getElementById("f").addEventListener("submit", function (e) {
@@ -418,7 +423,10 @@
       var parrafos = texto.split(/\n+/).map(function (p) { return p.trim(); }).filter(Boolean);
       var datos = { titulo: "Para " + f.destinatario.value.trim(), parrafos: parrafos };
       var boton = f.querySelector('[type=submit]');
-      boton.disabled = true; boton.textContent = "Cifrando…";
+      var progreso = document.getElementById("listo");
+      boton.disabled = true; boton.textContent = "Creando…";
+      progreso.hidden = false;
+      progreso.innerHTML = "<p class=\"sub\">Cifrando…</p>";
       Promise.all(archivos.map(resizeImagen)).then(function (fotos) {
         return Caja.cifrarTexto(llave, JSON.stringify(datos)).then(function (sobre) {
           return Promise.all(fotos.map(function (src) { return Caja.cifrarTexto(llave, src); })).then(function (fotosCifradas) {
@@ -431,22 +439,38 @@
                 whatsapp: (f.whatsapp.value || "").replace(/\D/g, "").slice(0, 20) || null,
                 abre_en: abrir
               }
-            }).then(function (r) {
-              // Guardar llave localmente para el autor
+            }).then(function (res) {
               try {
                 var mis = JSON.parse(localStorage.getItem(MIS_LLAVES) || "{}");
-                mis[r.id] = llave;
+                mis[res.id] = llave;
                 localStorage.setItem(MIS_LLAVES, JSON.stringify(mis));
               } catch (x) {}
-              location.hash = "#/carta/" + r.id;
+              var enlace = location.origin + location.pathname + "#/carta/" + res.id;
+              document.getElementById("listo").innerHTML =
+                '<div class="aviso">Carta creada.<br>Enlace: <a href="' + esc(enlace) + '">' + esc(enlace) + "</a><br>Llave: <b>" + esc(llave) + "</b>" +
+                '<div class="acciones"><button type="button" class="sec" id="sh-enlace">Compartir enlace</button>' +
+                '<button type="button" class="sec" id="sh-llave">Compartir llave</button></div>' +
+                '<p class="pista" id="copiado" hidden></p></div>';
+              var aviso = document.getElementById("copiado");
+              document.getElementById("sh-enlace").addEventListener("click", function () {
+                compartir({ title: "Una carta para ti", text: "Te escribí una carta. Ábrela aquí:", url: enlace }, enlace, aviso);
+              });
+              document.getElementById("sh-llave").addEventListener("click", function () {
+                compartir({ title: "Llave de tu carta", text: "La llave para abrir tu carta es: " + llave }, llave, aviso);
+              });
+              f.reset();
+              pintarFecha();
             });
-          });
         });
-      }).catch(function (x) {
-        boton.disabled = false; boton.textContent = "Cifrar y guardar";
-        err.textContent = (x && x.message) || "No se pudo guardar.";
-        err.hidden = false;
-      });
+        })
+        .catch(function (x) {
+          err.textContent = x.status === 401 ? "Tu sesión caducó. Vuelve a entrar." : "No se pudo guardar la carta. Revisa tu conexión.";
+          err.hidden = false;
+        })
+        .then(function () {
+          boton.disabled = false; boton.textContent = "Crear carta";
+          progreso.hidden = true;
+        });
     });
   }
 
