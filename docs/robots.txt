@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://carta-para-ti-web-production.up.railway.app/sitemap.xml
