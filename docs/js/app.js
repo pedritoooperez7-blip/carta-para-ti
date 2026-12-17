@@ -804,13 +804,16 @@
   }
 
   function vistaPanel() {
-    return api("/api/panel").then(function (d) {
+    return Promise.all([api("/api/panel"), api("/api/panel/usuarios")]).then(function (resultados) {
+      var d = resultados[0];
+      var usuarios = resultados[1];
       var mb = (Number(d.espacio && d.espacio.bytesBase) / (1024 * 1024));
       var mbTxt = isFinite(mb) ? mb.toFixed(1) : "0";
       var cartas = d.cartas || {};
       var aperturas = d.aperturas || {};
       var seguridad = d.seguridad || {};
       var espacio = d.espacio || {};
+      var usuariosActivos = usuarios.filter(function (u) { return u.activo; }).length;
       $app.innerHTML =
         '<section class="pantalla"><p class="kicker">admin</p><h1>Panel</h1>' +
         '<p class="sub">Números de la web. Desde aquí no se leen las cartas ni las fotos.</p>' +
@@ -825,11 +828,20 @@
         '<div class="cuenta">' +
         celda(aperturas.abiertas, "abiertas") +
         celda(aperturas.pendientes, "en espera") +
+        celda(aperturas.diasParaApertura, "días restantes") +
         celda(seguridad.sesionesActivas, "sesiones") +
         celda(seguridad.intentosFallidos24h, "fallos") +
         "</div>" +
         '<p class="sub">Espacio: ' + esc(mbTxt) + " MB de " + esc(espacio.limiteVolumenMB || 500) + " MB (" + esc(espacio.porcentajeVolumen) + "%).</p>" +
         '<p class="pista">Actualizado ahora. Los fallos son intentos de entrada incorrectos en 24 h.</p>' +
+        '<p class="cuando">Usuarios</p>' +
+        '<p class="sub">' + esc(usuarios.length) + ' registrados · ' + esc(usuariosActivos) + ' con sesión vigente</p>' +
+        (usuarios.length
+          ? '<ul class="lista">' + usuarios.map(function (u) {
+            return '<li><strong>' + esc(u.usuario) + '</strong><small>Registro: ' + esc(textoCuba(u.creado)) + '</small><small>' +
+              (u.activo ? "Sesión activa" : "Sin sesión activa") + "</small></li>";
+          }).join("") + "</ul>"
+          : '<p class="sub">Todavía no hay cuentas registradas.</p>') +
         "</section>";
     }, function (e) {
       if (e.status === 403) {

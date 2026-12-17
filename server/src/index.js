@@ -275,6 +275,17 @@ app.get("/api/panel", auth, wrap(async (req, res) => {
   });
 }));
 
+app.get("/api/panel/usuarios", auth, wrap(async (req, res) => {
+  if (!esAdmin(req.usuario.usuario)) return res.status(403).json({ error: "prohibido" });
+  const { rows } = await pool.query(
+    `select u.usuario, u.creado,
+            exists (select 1 from sesiones s where s.usuario_id = u.id and s.expira > now()) as activo
+     from usuarios u
+     order by u.creado desc`
+  );
+  res.json(rows);
+}));
+
 app.post("/api/cartas", auth, wrap(async (req, res) => {
   const destinatario = String(req.body?.destinatario || "").trim();
   if (!destinatario || destinatario.length > 60) return res.status(400).json({ error: "destinatario" });
