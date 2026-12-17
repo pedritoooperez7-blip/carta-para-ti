@@ -65,7 +65,8 @@ function APERTURA_ISO() { return "2027-01-01T05:00:00.000Z"; }
 
 app.get("/api/sobres", auth, wrap(async (req, res) => {
   const { rows } = await pool.query(
-    "select id, destinatario, abre_en from cartas where tipo = 'sobre' order by id"
+    "select id, destinatario, abre_en from cartas where tipo = 'sobre' and usuario_id = $1 order by id",
+    [req.usuario.id]
   );
   res.json(rows.map((r) => ({ id: r.id, destinatario: r.destinatario, abre_en: r.abre_en,
     abierta: Date.now() >= new Date(r.abre_en).getTime() })));

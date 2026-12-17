@@ -122,6 +122,15 @@
     }
     return sincronizarReloj().then(function (h) {
       return api("/api/sobres").then(function (sobres) {
+        if (!sobres.length) {
+          $app.innerHTML =
+            '<section class="pantalla">' +
+            '<p class="kicker">con amor</p><h1>Para ti</h1>' +
+            '<p class="sub">Todavía no tienes sobres.</p>' +
+            '<div class="acciones"><a class="btn" href="#/escribir">Crear tu primer sobre</a></div>' +
+            '<p class="ayuda-enlace"><a href="#/ayuda">¿Cómo funciona?</a></p></section>';
+          return;
+        }
         var ya = new Date(h.abre_en).getTime() <= ahora();
         var orden = sobres.slice().sort(function () { return Math.random() - 0.5; });
         $app.innerHTML =
