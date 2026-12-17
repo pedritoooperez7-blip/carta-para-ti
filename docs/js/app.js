@@ -619,6 +619,65 @@
     else { audio.pause(); btnMusica.textContent = "♪"; }
   });
 
+  var WA_REPORT = "535267163";
+  function abrirWhatsAppReporte(texto) {
+    var url = "https://wa.me/" + WA_REPORT + "?text=" + encodeURIComponent(texto);
+    window.open(url, "_blank", "noopener");
+  }
+
+  function cerrarReporte() {
+    var p = document.getElementById("panel-reporte");
+    if (p) p.remove();
+  }
+
+  function abrirReporte() {
+    cerrarReporte();
+    var panel = document.createElement("div");
+    panel.id = "panel-reporte";
+    panel.className = "panel-reporte";
+    panel.innerHTML =
+      '<div class="panel-reporte-caja">' +
+      '<button type="button" class="panel-reporte-cerrar" id="rep-cerrar" aria-label="Cerrar">×</button>' +
+      '<p class="kicker">ayuda</p>' +
+      '<h2 class="titulo-reporte">Reportar un problema</h2>' +
+      '<p class="sub">Elige un problema frecuente o escribe el tuyo. Se abre WhatsApp con el mensaje listo.</p>' +
+      '<div class="rep-opciones">' +
+      '<button type="button" class="btn sec rep-op" data-msg="Hola, no puedo abrir una carta: la llave no funciona.">La llave no abre la carta</button>' +
+      '<button type="button" class="btn sec rep-op" data-msg="Hola, el enlace de la carta no carga o da error.">El enlace no carga</button>' +
+      '<button type="button" class="btn sec rep-op" data-msg="Hola, no puedo crear una carta / me sale error al guardar.">No puedo crear una carta</button>' +
+      '<button type="button" class="btn sec rep-op" data-msg="Hola, no puedo entrar a mi cuenta o registrarme.">Problema al entrar / registrarme</button>' +
+      '<button type="button" class="btn sec rep-op" data-msg="Hola, la página se ve en blanco o rota.">Pantalla en blanco</button>' +
+      '<button type="button" class="btn sec rep-op" data-msg="Hola, no se oye la música.">La música no suena</button>' +
+      '</div>' +
+      '<label class="rep-label">Otro problema<textarea id="rep-texto" rows="3" maxlength="500" placeholder="Describe qué pasó…"></textarea></label>' +
+      '<button type="button" class="btn" id="rep-enviar">Enviar por WhatsApp</button>' +
+      '</div>';
+    document.body.appendChild(panel);
+    document.getElementById("rep-cerrar").addEventListener("click", cerrarReporte);
+    panel.addEventListener("click", function (e) {
+      if (e.target === panel) cerrarReporte();
+    });
+    var ops = panel.querySelectorAll(".rep-op");
+    for (var i = 0; i < ops.length; i++) {
+      ops[i].addEventListener("click", function (ev) {
+        abrirWhatsAppReporte(ev.currentTarget.getAttribute("data-msg"));
+        cerrarReporte();
+      });
+    }
+    document.getElementById("rep-enviar").addEventListener("click", function () {
+      var txt = (document.getElementById("rep-texto").value || "").trim();
+      if (!txt) {
+        document.getElementById("rep-texto").focus();
+        return;
+      }
+      abrirWhatsAppReporte("Hola, reporto un problema:\n\n" + txt);
+      cerrarReporte();
+    });
+  }
+
+  var btnReporte = document.getElementById("btn-reporte");
+  if (btnReporte) btnReporte.addEventListener("click", abrirReporte);
+
   window.addEventListener("hashchange", route);
   route();
 })();
