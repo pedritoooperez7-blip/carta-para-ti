@@ -60,6 +60,17 @@ async function auth(req, res, next) {
   next();
 }
 
+// Devuelve el id de usuario de la sesión si hay token válido; si no, null (no rechaza).
+async function usuarioOpcional(req) {
+  const m = /^Bearer (.+)$/.exec(req.headers.authorization || "");
+  if (!m) return null;
+  const { rows } = await pool.query(
+    "select usuario_id from sesiones where hash = $1 and expira > now()",
+    [hash(m[1])]
+  );
+  return rows[0] ? rows[0].usuario_id : null;
+}
+
 // Tope por IP y por usuario, en memoria (vale con una sola instancia).
 const intentos = new Map();
 const TOPE_INTENTOS = 5;
@@ -101,7 +112,7 @@ app.get("/api/sobres", auth, wrap(async (req, res) => {
 app.get("/api/cartas/:id", wrap(async (req, res) => {
   if (!ID_VALIDO.test(req.params.id)) return res.status(404).json({ error: "no_existe" });
   const { rows } = await pool.query(
-    `select c.id, c.destinatario, c.abre_en, c.sobre, c.whatsapp, u.usuario,
+    `select c.id, c.usuario_id, c.destinatario, c.abre_en, c.sobre, c.whatsapp, u.usuario,
             (select count(*)::int from fotos f where f.carta_id = c.id) as fotos
      from cartas c
      join usuarios u on u.id = c.usuario_id
@@ -113,9 +124,12 @@ app.get("/api/cartas/:id", wrap(async (req, res) => {
   const abierta = Date.now() >= new Date(c.abre_en).getTime();
   const inicial = Array.from(String(c.usuario || "").trim())[0] || "";
   const base = { id: c.id, destinatario: c.destinatario, abre_en: c.abre_en, abierta, inicial: inicial.toLocaleUpperCase("es"), autor: c.usuario || "" };
-  // El contenido solo sale cuando el servidor decide que la carta ya se puede abrir.
-  if (!abierta) return res.json(base);
-  res.json({ ...base, sobre: c.sobre, fotos: c.fotos, whatsapp: c.whatsapp || null });
+  // El contenido solo sale cuando la carta ya se puede abrir, o si quien pide es su autor
+  // (el texto y las fotos siguen cifrados: solo se leen con la llave).
+  const uid = await usuarioOpcional(req);
+  const propia = !!uid && uid === c.usuario_id;
+  if (!abierta && !propia) return res.json(base);
+  res.json({ ...base, propia, sobre: c.sobre, fotos: c.fotos, whatsapp: c.whatsapp || null });
 }));
 
 app.get("/api/cartas/:id/fotos/:n", wrap(async (req, res) => {
@@ -123,12 +137,15 @@ app.get("/api/cartas/:id/fotos/:n", wrap(async (req, res) => {
   const n = Number(req.params.n);
   if (!Number.isInteger(n) || n < 0 || n >= MAX_FOTOS) return res.status(404).json({ error: "no_existe" });
   const { rows } = await pool.query(
-    `select c.abre_en, f.pack from cartas c join fotos f on f.carta_id = c.id
+    `select c.abre_en, c.usuario_id, f.pack from cartas c join fotos f on f.carta_id = c.id
      where c.id = $1 and f.n = $2`,
     [req.params.id, n]
   );
   if (!rows[0]) return res.status(404).json({ error: "no_existe" });
-  if (Date.now() < new Date(rows[0].abre_en).getTime()) return res.status(403).json({ error: "cerrada" });
+  if (Date.now() < new Date(rows[0].abre_en).getTime()) {
+    const uid = await usuarioOpcional(req);
+    if (!uid || uid !== rows[0].usuario_id) return res.status(403).json({ error: "cerrada" });
+  }
   res.json(rows[0].pack);
 }));
 
