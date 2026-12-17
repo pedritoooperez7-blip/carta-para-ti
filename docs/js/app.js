@@ -343,15 +343,16 @@
 
   function pantallaEspera(m, id) {
     $nav.hidden = true;
+    var autor = String((m && m.autor) || "").trim();
     $app.innerHTML =
       '<section class="pantalla pantalla-espera">' +
       '<p class="kicker">con amor</p>' +
       '<h2 class="titulo-espera">Esta carta es para ti</h2>' +
-      '<p class="de-amor">con amor de Pedro</p>' +
+      '<p class="de-amor">' + (autor ? 'con amor de ' + esc(autor) : "con amor") + "</p>" +
       '<p class="para-quien">Para ' + esc(m.destinatario || "ti") + "</p>" +
       '<p class="cuando">La puedes abrir en</p>' +
       '<div class="cuenta" id="cuenta"></div>' +
-      '<p class="abre">31 de diciembre de 2026, a las 12 de la noche, hora de Cuba</p>' +
+      '<p class="abre">' + esc(textoCuba(m.abre_en)) + "</p>" +
       '</section>';
     limpiar = cuenta(document.getElementById("cuenta"), m.abre_en, function () { route(); });
   }
@@ -422,10 +423,9 @@
         var fechaTxt = "";
         try { fechaTxt = new Date(m.abre_en || Date.now()).toLocaleDateString("es", { day: "numeric", month: "long" }); } catch (x) {}
         var autor = String((m && m.autor) || datos.autor || "").trim();
-        if (!autor && sesion()) autor = localStorage.getItem(USUARIO) || "";
         $app.innerHTML =
           '<article class="carta-abierta pantalla">' +
-          (vistaPrevia ? '<p class="pista">Vista previa: así la verá ' + esc(m.destinatario || "quien la reciba") + ' el 31 de diciembre. <a href="#/mis-cartas">Volver a Mis cartas</a></p>' : "") +
+          (vistaPrevia ? '<p class="pista">Vista previa: así la verá ' + esc(m.destinatario || "quien la reciba") + ' el ' + esc(textoCuba(m.abre_en)) + '. <a href="#/mis-cartas">Volver a Mis cartas</a></p>' : "") +
           '<p class="kicker-carta">una carta</p>' +
           '<h1 class="titulo-carta">' + esc(datos.titulo) + "</h1>" +
           (fechaTxt ? '<p class="fecha-carta">' + esc(fechaTxt) + "</p>" : "") +
@@ -433,7 +433,7 @@
           (fotos.length ? '<div class="fotos-carta">' + fotos.map(function (src) { return '<img alt="" src="' + esc(src) + '">'; }).join("") + "</div>" : "") +
           '<div class="cuerpo-carta">' + datos.parrafos.map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("") + "</div>" +
           '<div class="cierre-carta">' +
-          '<p class="firma-carta">Te quiero' + (autor ? '<span class="firma-nombre">, ' + esc(autor) + "</span>" : "") + "</p>" +
+          '<p class="firma-carta">' + (autor ? 'Con amor de ' : "Con amor") + (autor ? '<span class="firma-nombre">' + esc(autor) + "</span>" : "") + "</p>" +
           '<button class="btn-musica-carta" id="musica-carta" type="button" aria-label="Música"><span class="play" aria-hidden="true"></span><span>Música</span></button>' +
           "</div></article>";
         var btnCarta = document.getElementById("musica-carta");
