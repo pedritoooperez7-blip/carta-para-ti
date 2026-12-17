@@ -302,8 +302,16 @@
   function vistaCarta(id) {
     $nav.hidden = true;
     return api("/api/cartas/" + encodeURIComponent(id)).then(function (m) {
-      if (!m.abierta) return pantallaEspera(m, id);
       var llave = sessionStorage.getItem("llave-" + id);
+      if (!m.abierta) {
+        // El autor ve su carta completa (fotos y texto) con la llave guardada en este dispositivo.
+        var llavePropia = "";
+        try { llavePropia = (JSON.parse(localStorage.getItem(MIS_LLAVES) || "{}"))[id] || ""; } catch (x) {}
+        if (m.propia && m.sobre && llavePropia) {
+          return mostrarCarta(id, m, llavePropia, true).catch(function () { return pantallaEspera(m, id); });
+        }
+        return pantallaEspera(m, id);
+      }
       if (llave) {
         return mostrarCarta(id, m, llave).catch(function () {
           sessionStorage.removeItem("llave-" + id);
@@ -382,7 +390,7 @@
     });
   }
 
-  function mostrarCarta(id, m, llave) {
+  function mostrarCarta(id, m, llave, vistaPrevia) {
     return Caja.descifrarTexto(llave, m.sobre).then(function (texto) {
       var datos = JSON.parse(texto);
       if (!datos || typeof datos.titulo !== "string" || !Array.isArray(datos.parrafos)) throw new Error("carta");
@@ -392,7 +400,7 @@
           .then(function (p) { return Caja.descifrarTexto(llave, p); }));
       }
       return Promise.all(fotosPromesas).then(function (fotos) {
-        sessionStorage.setItem("llave-" + id, llave);
+        if (!vistaPrevia) sessionStorage.setItem("llave-" + id, llave);
         $nav.hidden = true;
         document.body.classList.add("leyendo");
         var fechaTxt = "";
@@ -401,6 +409,7 @@
         if (!autor && sesion()) autor = localStorage.getItem(USUARIO) || "";
         $app.innerHTML =
           '<article class="carta-abierta pantalla">' +
+          (vistaPrevia ? '<p class="pista">Vista previa: así la verá ' + esc(m.destinatario || "quien la reciba") + ' el 31 de diciembre. <a href="#/mis-cartas">Volver a Mis cartas</a></p>' : "") +
           '<p class="kicker-carta">una carta</p>' +
           '<h1 class="titulo-carta">' + esc(datos.titulo) + "</h1>" +
           (fechaTxt ? '<p class="fecha-carta">' + esc(fechaTxt) + "</p>" : "") +
@@ -741,7 +750,7 @@
       $app.innerHTML = errorHTML(new Error("Esta página no existe."));
       return Promise.resolve();
     }
-    return p.catch(function (e) { $app.innerHTML = errorHTML(e); });
+    return Promise.resolve(p).catch(function (e) { $app.innerHTML = errorHTML(e); });
   }
 
   var audio = document.getElementById("musica");
