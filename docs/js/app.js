@@ -119,6 +119,8 @@
     if (!sesion()) {
       $app.innerHTML =
         '<section class="pantalla">' +
+        '<span class="corazon">♥</span>' +
+        '<p class="kicker">con amor</p>' +
         '<h1>Crea una cuenta para enviar tus cartas</h1>' +
         '<div class="acciones">' +
         '<a class="btn" href="#/registro">Crear una cuenta</a>' +
@@ -133,6 +135,7 @@
         if (!sobres.length) {
           $app.innerHTML =
             '<section class="pantalla">' +
+            '<span class="corazon">♥</span>' +
             '<p class="kicker">con amor</p><h1>Para ti</h1>' +
             '<p class="sub">Todavía no tienes sobres.</p>' +
             '<div class="acciones"><a class="btn" href="#/escribir">Crear tu primer sobre</a></div>' +
@@ -143,8 +146,10 @@
         var orden = sobres.slice().sort(function () { return Math.random() - 0.5; });
         $app.innerHTML =
           '<section class="pantalla">' +
+          '<span class="corazon">♥</span>' +
           '<p class="kicker">con amor</p><h1>Para ti</h1>' +
           '<p class="sub">Estos sobres se abren a medianoche del 31 de diciembre de 2026, hora de Cuba.</p>' +
+          '<p class="kicker" style="margin-top:18px">Se abren en</p>' +
           '<div class="cuenta" id="cuenta"></div>' +
           '<div class="sobres">' +
           orden.map(function (s) {
@@ -247,9 +252,15 @@
 
   function pantallaEspera(m, id) {
     $app.innerHTML =
-      '<section class="pantalla"><p class="kicker">con amor</p><h2>Esta carta es para ti</h2>' +
-      '<p class="sub">La puedes abrir en</p><div class="cuenta" id="cuenta"></div>' +
-      '<p class="sub">31 de diciembre de 2026, a las 12 de la noche, hora de Cuba.</p></section>';
+      '<section class="pantalla">' +
+      '<span class="corazon">♥</span>' +
+      '<p class="kicker">con amor</p>' +
+      '<h2>Esta carta es para ti</h2>' +
+      '<p class="sub" style="font-style:italic;color:var(--oro,#d4a574)">Para ' + esc(m.destinatario) + '</p>' +
+      '<p class="kicker" style="margin-top:22px">La puedes abrir en</p>' +
+      '<div class="cuenta" id="cuenta"></div>' +
+      '<p class="sub">31 de diciembre de 2026, a las 12 de la noche, hora de Cuba</p>' +
+      '</section>';
     limpiar = cuenta(document.getElementById("cuenta"), m.abre_en, function () { route(); });
   }
 
