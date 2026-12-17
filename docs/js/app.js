@@ -444,10 +444,22 @@
                 localStorage.setItem(MIS_LLAVES, JSON.stringify(mis));
               } catch (x) {}
               var enlace = location.origin + location.pathname + "#/carta/" + res.id;
+              var waEnlace = "https://wa.me/?text=" + encodeURIComponent("Te escribí una carta. Ábrela aquí: " + enlace);
+              var waLlave = "https://wa.me/?text=" + encodeURIComponent("La llave para abrir tu carta es: " + llave);
+              f.style.display = "none";
               document.getElementById("listo").innerHTML =
-                '<div class="aviso">Carta creada.<br>Enlace: <a href="' + esc(enlace) + '">' + esc(enlace) + "</a><br>Llave: <b>" + esc(llave) + "</b>" +
-                '<div class="acciones"><button type="button" class="sec" id="sh-enlace">Compartir enlace</button>' +
-                '<button type="button" class="sec" id="sh-llave">Compartir llave</button></div>' +
+                '<div class="aviso">' +
+                '<h2>¡Carta creada con éxito!</h2>' +
+                '<p class="sub">Guarda o comparte estos datos. Sin la llave no se puede abrir.</p>' +
+                '<p><b>Enlace de la carta</b><br><a href="' + esc(enlace) + '">' + esc(enlace) + "</a></p>" +
+                '<p><b>Llave (contraseña)</b><br><code style="font-size:1.1em">' + esc(llave) + "</code></p>" +
+                '<div class="acciones">' +
+                '<a class="btn" target="_blank" rel="noopener" href="' + esc(waEnlace) + '">Compartir enlace por WhatsApp</a>' +
+                '<a class="btn sec" target="_blank" rel="noopener" href="' + esc(waLlave) + '">Compartir llave por WhatsApp</a>' +
+                '<button type="button" class="sec" id="sh-enlace">Copiar / compartir enlace</button>' +
+                '<button type="button" class="sec" id="sh-llave">Copiar / compartir llave</button>' +
+                '<a class="btn sec" href="#/escribir">Escribir otra carta</a>' +
+                '</div>' +
                 '<p class="pista" id="copiado" hidden></p></div>';
               var aviso = document.getElementById("copiado");
               document.getElementById("sh-enlace").addEventListener("click", function () {
@@ -456,15 +468,12 @@
               document.getElementById("sh-llave").addEventListener("click", function () {
                 compartir({ title: "Llave de tu carta", text: "La llave para abrir tu carta es: " + llave }, llave, aviso);
               });
-              f.reset();
-              pintarFecha();
             });
           });
         });
       }).catch(function (x) {
         err.textContent = x.status === 401 ? "Tu sesión caducó. Vuelve a entrar." : "No se pudo guardar la carta. Revisa tu conexión.";
         err.hidden = false;
-      }).then(function () {
         boton.disabled = false; boton.textContent = "Crear carta";
         progreso.hidden = true;
       });
