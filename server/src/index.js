@@ -1,1 +1,253 @@
-PLACEHOLDER
+import express from "express";
+import bcrypt from "bcryptjs";
+import crypto from "node:crypto";
+import { pool, initDb } from "./db.js";
+import { bootstrap } from "./bootstrap.js";
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+const ORIGEN = process.env.FRONTEND_ORIGIN || "https://pedritoooperez7-blip.github.io";
+const DURACION_SESION = "30 days";
+const MAX_FOTOS = 4;
+
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
+app.use(express.json({ limit: "8mb" }));
+
+// CORS: solo la web de GitHub Pages. No usa cookies: el token va en la cabecera Authorization.
+app.use((req, res, next) => {
+  res.setHeader("Access-Control-Allow-Origin", ORIGEN);
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+  res.setHeader("Cache-Control", "no-store");
+  if (req.method === "OPTIONS") return res.sendStatus(204);
+  next();
+});
+
+const hash = (t) => crypto.createHash("sha256").update(t).digest("hex");
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const ID_VALIDO = /^[A-Za-z0-9_-]{1,40}$/;
+const B64URL = /^[A-Za-z0-9_-]+$/;
+
+function esPack(p) {
+  return p && typeof p === "object" &&
+    typeof p.s === "string" && p.s.length === 22 && B64URL.test(p.s) &&
+    typeof p.i === "string" && p.i.length === 16 && B64URL.test(p.i) &&
+    typeof p.c === "string" && p.c.length >= 22 && p.c.length <= 3000000 && B64URL.test(p.c);
+}
+
+async function auth(req, res, next) {
+  const m = /^Bearer (.+)$/.exec(req.headers.authorization || "");
+  if (!m) return res.status(401).json({ error: "no_sesion" });
+  const { rows } = await pool.query(
+    `select u.id, u.usuario from sesiones s join usuarios u on u.id = s.usuario_id
+     where s.hash = $1 and s.expira > now()`,
+    [hash(m[1])]
+  );
+  if (!rows[0]) return res.status(401).json({ error: "no_sesion" });
+  req.usuario = rows[0];
+  req.token = m[1];
+  next();
+}
+
+// Límite simple de intentos de contraseña (en memoria, suficiente para una sola instancia).
+const intentos = new Map();
+
+// ---------- Públicas ----------
+
+app.get("/api/health", (req, res) => res.json({ ok: true }));
+
+app.get("/api/hora", (req, res) => {
+  res.json({ ahora: new Date().toISOString(), abre_en: APERTURA_ISO() });
+});
+
+function APERTURA_ISO() { return "2027-01-01T05:00:00.000Z"; }
+
+app.get("/api/sobres", auth, wrap(async (req, res) => {
+  const { rows } = await pool.query(
+    "select id, destinatario, abre_en from cartas where tipo = 'sobre' order by id"
+  );
+  res.json(rows.map((r) => ({ id: r.id, destinatario: r.destinatario, abre_en: r.abre_en,
+    abierta: Date.now() >= new Date(r.abre_en).getTime() })));
+}));
+
+app.get("/api/cartas/:id", wrap(async (req, res) => {
+  if (!ID_VALIDO.test(req.params.id)) return res.status(404).json({ error: "no_existe" });
+  const { rows } = await pool.query(
+    `select c.id, c.destinatario, c.abre_en, c.sobre, c.whatsapp,
+            (select count(*)::int from fotos f where f.carta_id = c.id) as fotos
+     from cartas c where c.id = $1`,
+    [req.params.id]
+  );
+  if (!rows[0]) return res.status(404).json({ error: "no_existe" });
+  const c = rows[0];
+  const abierta = Date.now() >= new Date(c.abre_en).getTime();
+  const base = { id: c.id, destinatario: c.destinatario, abre_en: c.abre_en, abierta };
+  // El contenido solo sale cuando el servidor decide que la carta ya se puede abrir.
+  if (!abierta) return res.json(base);
+  res.json({ ...base, sobre: c.sobre, fotos: c.fotos, whatsapp: c.whatsapp || null });
+}));
+
+app.get("/api/cartas/:id/fotos/:n", wrap(async (req, res) => {
+  if (!ID_VALIDO.test(req.params.id)) return res.status(404).json({ error: "no_existe" });
+  const n = Number(req.params.n);
+  if (!Number.isInteger(n) || n < 0 || n >= MAX_FOTOS) return res.status(404).json({ error: "no_existe" });
+  const { rows } = await pool.query(
+    `select c.abre_en, f.pack from cartas c join fotos f on f.carta_id = c.id
+     where c.id = $1 and f.n = $2`,
+    [req.params.id, n]
+  );
+  if (!rows[0]) return res.status(404).json({ error: "no_existe" });
+  if (Date.now() < new Date(rows[0].abre_en).getTime()) return res.status(403).json({ error: "cerrada" });
+  res.json(rows[0].pack);
+}));
+
+app.post("/api/login", wrap(async (req, res) => {
+  const usuario = String(req.body?.usuario || "").trim().slice(0, 60);
+  const clave = String(req.body?.clave || "").slice(0, 200);
+  const llave = `${req.ip}|${usuario}`;
+  const reg = intentos.get(llave) || { n: 0, hasta: 0 };
+  if (Date.now() < reg.hasta) return res.status(429).json({ error: "espera" });
+
+  const { rows } = await pool.query("select id, usuario, clave_hash from usuarios where usuario = $1", [usuario]);
+  const ok = rows[0] && (await bcrypt.compare(clave, rows[0].clave_hash));
+  if (!ok) {
+    // Solo se guarda la hora del intento fallido: ni usuario, ni IP, ni contraseña.
+    await pool.query("insert into intentos_login default values");
+    reg.n += 1;
+    if (reg.n >= 5) { reg.hasta = Date.now() + 15 * 60 * 1000; reg.n = 0; }
+    intentos.set(llave, reg);
+    return res.status(401).json({ error: "datos" });
+  }
+  intentos.delete(llave);
+  const token = crypto.randomBytes(32).toString("base64url");
+  await pool.query(
+    `insert into sesiones (hash, usuario_id, expira) values ($1, $2, now() + interval '${DURACION_SESION}')`,
+    [hash(token), rows[0].id]
+  );
+  res.json({ token, usuario: rows[0].usuario });
+}));
+
+// ---------- Con sesión ----------
+
+app.post("/api/logout", auth, wrap(async (req, res) => {
+  await pool.query("delete from sesiones where hash = $1", [hash(req.token)]);
+  res.json({ ok: true });
+}));
+
+app.post("/api/clave", auth, wrap(async (req, res) => {
+  const actual = String(req.body?.actual || "").slice(0, 200);
+  const nueva = String(req.body?.nueva || "");
+  if (nueva.length < 10 || nueva.length > 200) return res.status(400).json({ error: "corta" });
+  const { rows } = await pool.query("select clave_hash from usuarios where id = $1", [req.usuario.id]);
+  if (!(await bcrypt.compare(actual, rows[0].clave_hash))) return res.status(401).json({ error: "datos" });
+  const nuevoHash = await bcrypt.hash(nueva, 12);
+  await pool.query("update usuarios set clave_hash = $1 where id = $2", [nuevoHash, req.usuario.id]);
+  // Cierra el resto de sesiones y entrega un token nuevo a este dispositivo.
+  await pool.query("delete from sesiones where usuario_id = $1", [req.usuario.id]);
+  const token = crypto.randomBytes(32).toString("base64url");
+  await pool.query(
+    `insert into sesiones (hash, usuario_id, expira) values ($1, $2, now() + interval '${DURACION_SESION}')`,
+    [hash(token), req.usuario.id]
+  );
+  res.json({ token });
+}));
+
+app.get("/api/mis-cartas", auth, wrap(async (req, res) => {
+  const { rows } = await pool.query(
+    "select id, destinatario, abre_en, tipo, creado from cartas where usuario_id = $1 and tipo = 'libre' order by creado desc",
+    [req.usuario.id]
+  );
+  res.json(rows);
+}));
+
+app.get("/api/panel", auth, wrap(async (req, res) => {
+  if (req.usuario.usuario !== process.env.ADMIN_USER) return res.status(403).json({ error: "prohibido" });
+  const c = (await pool.query(
+    `select count(*)::int as total,
+            count(*) filter (where tipo = 'sobre')::int as sobres,
+            count(*) filter (where tipo = 'libre')::int as libres,
+            count(*) filter (where tipo = 'libre' and creado >= date_trunc('day', now() at time zone 'America/Havana') at time zone 'America/Havana')::int as hoy,
+            count(*) filter (where tipo = 'libre' and creado >= now() - interval '7 days')::int as semana,
+            count(*) filter (where abre_en <= now())::int as abiertas,
+            count(*) filter (where abre_en > now())::int as pendientes
+     from cartas`
+  )).rows[0];
+  const e = (await pool.query("select pg_database_size(current_database())::bigint as bytes")).rows[0];
+  const s = (await pool.query(
+    `select (select count(*)::int from intentos_login where creado >= now() - interval '24 hours') as fallidos,
+            (select count(*)::int from sesiones where expira > now()) as activas`
+  )).rows[0];
+  const LIMITE_BYTES = 500 * 1024 * 1024;
+  const bytes = Number(e.bytes);
+  const dias = Math.max(0, Math.floor((Date.parse(APERTURA_ISO()) - Date.now()) / 86400000));
+  res.json({
+    cartas: { total: c.total, sobres: c.sobres, libres: c.libres, creadasHoy: c.hoy, creadasSemana: c.semana },
+    aperturas: { abiertas: c.abiertas, pendientes: c.pendientes, diasParaApertura: dias, fechaApertura: APERTURA_ISO() },
+    espacio: { bytesBase: bytes, limiteVolumenMB: 500, porcentajeVolumen: Number((bytes / LIMITE_BYTES * 100).toFixed(1)) },
+    seguridad: { intentosFallidos24h: s.fallidos, sesionesActivas: s.activas },
+    generado: new Date().toISOString()
+  });
+}));
+
+app.post("/api/cartas", auth, wrap(async (req, res) => {
+  const destinatario = String(req.body?.destinatario || "").trim();
+  if (!destinatario || destinatario.length > 60) return res.status(400).json({ error: "destinatario" });
+  if (!esPack(req.body?.sobre)) return res.status(400).json({ error: "sobre" });
+  const fotos = Array.isArray(req.body?.fotos) ? req.body.fotos : [];
+  if (fotos.length > MAX_FOTOS || !fotos.every(esPack)) return res.status(400).json({ error: "fotos" });
+  const whatsappRaw = String(req.body?.whatsapp || "").replace(/\D/g, "");
+  if (whatsappRaw && (whatsappRaw.length < 8 || whatsappRaw.length > 15)) return res.status(400).json({ error: "whatsapp" });
+  let abreEn = new Date();
+  if (req.body?.abre_en) {
+    abreEn = new Date(req.body.abre_en);
+    if (Number.isNaN(abreEn.getTime())) return res.status(400).json({ error: "fecha" });
+  }
+  const id = crypto.randomBytes(9).toString("base64url");
+
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    await client.query(
+      `insert into cartas (id, usuario_id, destinatario, tipo, abre_en, sobre, whatsapp)
+       values ($1, $2, $3, 'libre', $4, $5, $6)`,
+      [id, req.usuario.id, destinatario, abreEn, JSON.stringify(req.body.sobre), whatsappRaw || null]
+    );
+    for (let n = 0; n < fotos.length; n++) {
+      await client.query("insert into fotos (carta_id, n, pack) values ($1, $2, $3)", [id, n, JSON.stringify(fotos[n])]);
+    }
+    await client.query("commit");
+  } catch (e) {
+    await client.query("rollback");
+    throw e;
+  } finally {
+    client.release();
+  }
+  res.status(201).json({ id });
+}));
+
+app.delete("/api/cartas/:id", auth, wrap(async (req, res) => {
+  if (!ID_VALIDO.test(req.params.id)) return res.status(404).json({ error: "no_existe" });
+  // Solo cartas propias y nunca los sobres.
+  const r = await pool.query(
+    "delete from cartas where id = $1 and usuario_id = $2 and tipo = 'libre'",
+    [req.params.id, req.usuario.id]
+  );
+  if (r.rowCount === 0) return res.status(404).json({ error: "no_existe" });
+  res.json({ ok: true });
+}));
+
+// ---------- Errores ----------
+
+app.use((err, req, res, next) => {
+  if (err.type === "entity.too.large") return res.status(413).json({ error: "grande" });
+  console.error(err);
+  res.status(500).json({ error: "interno" });
+});
+
+async function main() {
+  await initDb();
+  await bootstrap();
+  app.listen(PORT, () => console.log(`API lista en el puerto ${PORT}`));
+}
+main().catch((e) => { console.error(e); process.exit(1); });
