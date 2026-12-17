@@ -31,6 +31,10 @@
     }).then(function (r) {
       return r.json().catch(function () { return null; }).then(function (data) {
         if (!r.ok) {
+          if (r.status === 401) {
+            localStorage.removeItem(TOKEN);
+            localStorage.removeItem(USUARIO);
+          }
           var e = new Error((data && data.error) || "red");
           e.status = r.status;
           throw e;
@@ -112,6 +116,10 @@
   // ---------- Pantallas ----------
 
   function vistaInicio() {
+    if (!sesion()) {
+      location.hash = "#/entrar";
+      return Promise.resolve();
+    }
     return sincronizarReloj().then(function (h) {
       return api("/api/sobres").then(function (sobres) {
         var ya = new Date(h.abre_en).getTime() <= ahora();
@@ -141,6 +149,12 @@
             if (small) small.textContent = "Ábrela";
           }
         });
+      }).catch(function (e) {
+        if (e.status === 401) {
+          location.hash = "#/entrar";
+          return;
+        }
+        throw e;
       });
     });
   }
