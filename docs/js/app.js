@@ -117,8 +117,23 @@
 
   function vistaInicio() {
     if (!sesion()) {
-      location.hash = "#/entrar";
-      return Promise.resolve();
+      return sincronizarReloj().then(function (h) {
+        $app.innerHTML =
+          '<section class="pantalla">' +
+          '<p class="kicker">con amor</p><h1>Para ti</h1>' +
+          '<p class="sub">Estos sobres se abren a medianoche del 31 de diciembre de 2026, hora de Cuba.</p>' +
+          '<div class="cuenta" id="cuenta"></div>' +
+          '<p class="sub">Inicia sesión para ver tus cartas</p>' +
+          '<div class="acciones"><a class="btn" href="#/entrar">Entrar</a>' +
+          '<a class="btn sec" href="#/registro">Crear una cuenta</a></div>' +
+          '<p class="ayuda-enlace"><a href="#/ayuda">¿Cómo funciona?</a></p></section>';
+        var el = document.getElementById("cuenta");
+        if (new Date(h.abre_en).getTime() <= ahora()) {
+          el.innerHTML = '<p class="sub">Ya se pueden abrir</p>';
+          return;
+        }
+        limpiar = cuenta(el, h.abre_en);
+      });
     }
     return sincronizarReloj().then(function (h) {
       return api("/api/sobres").then(function (sobres) {
