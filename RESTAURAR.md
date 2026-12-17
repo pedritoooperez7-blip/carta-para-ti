@@ -15,14 +15,15 @@ git pull origin main
 
 # 1) Restaurar app.js completo
 git checkout c13f8ba2ca83c76d7413bf45f3adece7514fa7ed -- docs/js/app.js
-
-# 2) Editar docs/js/app.js: sustituye TODO el bloque if (!sesion()) de vistaInicio por esto:
 ```
 
-Dentro de `function vistaInicio()`, el branch sin sesión debe quedar así (sin llamar a `/api/hora` ni `/api/sobres`):
+## 2) Editar docs/js/app.js
+
+Busca la función `function vistaInicio()` (está cerca del inicio del archivo, después de las funciones de sesión y del router). Dentro de ella, localiza el bloque que empieza con `if (!sesion()) {` y termina con su `return` (el que hoy llama a `sincronizarReloj()` y luego a `api("/api/sobres")`).
+
+**Reemplaza TODO ese bloque** (desde `if (!sesion()) {` hasta su `return` inclusive) por esto:
 
 ```js
-  function vistaInicio() {
     if (!sesion()) {
       $app.innerHTML =
         '<section class="pantalla">' +
@@ -35,10 +36,11 @@ Dentro de `function vistaInicio()`, el branch sin sesión debe quedar así (sin 
         '</section>';
       return Promise.resolve();
     }
-    // ... el resto (con sesión) se deja igual
 ```
 
-Luego:
+No toques nada más de `vistaInicio()`: el código con sesión (el `return sincronizarReloj()...`) se deja exactamente igual.
+
+## 3) Commit y push
 
 ```bash
 git add docs/js/app.js
