@@ -38,8 +38,9 @@
             localStorage.removeItem(TOKEN);
             localStorage.removeItem(USUARIO);
           }
-          var e = new Error((data && data.error) || "red");
+          var e = new Error((data && data.error) || ("http_" + r.status));
           e.status = r.status;
+          e.data = data;
           throw e;
         }
         return data;
@@ -359,7 +360,7 @@
         if (data.length > 150000) data = c.toDataURL("image/jpeg", 0.4);
         resolve(data);
       };
-      img.onerror = reject;
+      img.onerror = function () { reject(new Error("foto_invalida")); };
       img.src = URL.createObjectURL(file);
     });
   }
@@ -452,10 +453,36 @@
       var progreso = document.getElementById("listo");
       boton.disabled = true; boton.textContent = "Creando…";
       progreso.hidden = false;
-      progreso.innerHTML = "<p class=\"sub\">Cifrando…</p>";
-      Promise.all(archivos.map(resizeImagen)).then(function (fotos) {
+      function setProg(pct, txt) {
+        progreso.innerHTML =
+          "<p class=\"sub\">" + txt + "</p>" +
+          "<progress max=\"100\" value=\"" + pct + "\"></progress>";
+      }
+      setProg(8, archivos.length ? "Procesando fotos…" : "Preparando…");
+      var totalFotos = archivos.length;
+      var hechas = 0;
+      function resizeConProgreso(file) {
+        return resizeImagen(file).then(function (data) {
+          hechas += 1;
+          var pct = totalFotos ? 8 + Math.round((hechas / totalFotos) * 32) : 40;
+          setProg(pct, "Foto " + hechas + " de " + totalFotos + " lista…");
+          return data;
+        });
+      }
+      Promise.all(archivos.map(resizeConProgreso)).then(function (fotos) {
+        setProg(45, "Cifrando el texto…");
         return Caja.cifrarTexto(llave, JSON.stringify(datos)).then(function (sobre) {
-          return Promise.all(fotos.map(function (src) { return Caja.cifrarTexto(llave, src); })).then(function (fotosCifradas) {
+          setProg(55, totalFotos ? "Cifrando fotos…" : "Preparando envío…");
+          var fHechas = 0;
+          function cifrarFoto(src) {
+            return Caja.cifrarTexto(llave, src).then(function (pack) {
+              fHechas += 1;
+              if (totalFotos) setProg(55 + Math.round((fHechas / totalFotos) * 25), "Cifrando foto " + fHechas + " de " + totalFotos + "…");
+              return pack;
+            });
+          }
+          return Promise.all(fotos.map(cifrarFoto)).then(function (fotosCifradas) {
+            setProg(85, "Subiendo al servidor…");
             return api("/api/cartas", {
               method: "POST",
               body: {
@@ -466,6 +493,7 @@
                 abre_en: abrir
               }
             }).then(function (res) {
+              setProg(100, "¡Listo!");
               try {
                 var mis = JSON.parse(localStorage.getItem(MIS_LLAVES) || "{}");
                 mis[res.id] = llave;
@@ -497,7 +525,20 @@
           });
         });
       }).catch(function (x) {
-        err.textContent = x.status === 401 ? "Tu sesión caducó. Vuelve a entrar." : "No se pudo guardar la carta. Revisa tu conexión.";
+        var detalle = "";
+        if (x && x.status === 401) detalle = "Tu sesión caducó. Vuelve a entrar.";
+        else if (x && x.message === "Failed to fetch") detalle = "No hay conexión con el servidor. Revisa tu internet.";
+        else if (x && x.message === "foto_invalida") detalle = "No se pudo leer una de las fotos. Prueba con otra imagen.";
+        else if (x && x.message === "sobre") detalle = "Error al cifrar o enviar el texto (código: sobre).";
+        else if (x && x.message === "fotos") detalle = "Error con las fotos (código: fotos). Prueba con menos o más pequeñas.";
+        else if (x && x.message === "destinatario") detalle = "Revisa el nombre del destinatario.";
+        else if (x && x.message === "fecha") detalle = "La fecha de apertura no es válida.";
+        else if (x && x.message === "whatsapp") detalle = "El número de WhatsApp no es válido (8 a 15 dígitos).";
+        else if (x && x.message === "grande") detalle = "La carta es demasiado grande. Quita fotos o usa otras más ligeras.";
+        else if (x && x.status) detalle = "Error del servidor (" + x.status + ")" + (x.message && x.message !== "red" ? ": " + x.message : "");
+        else if (x && x.message) detalle = "Error: " + x.message;
+        else detalle = "No se pudo guardar la carta. Revisa tu conexión.";
+        err.textContent = detalle;
         err.hidden = false;
         boton.disabled = false; boton.textContent = "Crear carta";
         progreso.hidden = true;
