@@ -860,9 +860,20 @@
   function vistaAyuda() {
     $app.innerHTML =
       '<section class="pantalla"><p class="kicker">ayuda</p><h1>Cómo funciona</h1>' +
-      '<p class="sub">Escribes una carta, eliges una llave secreta y la cifra el navegador. El servidor solo guarda el texto cifrado. La persona abre el enlace y escribe la misma llave para leerla.</p>' +
-      '<p class="sub">Las cartas se abren a la hora que tú elijas (por defecto medianoche del 31 de diciembre de 2026, hora de Cuba).</p>' +
-      '<div class="acciones"><a class="btn" href="#/">Volver</a></div></section>';
+      '<p class="sub">Escribe una carta personal, protégela con una llave secreta y compártela con quien quieras. La persona podrá leerla cuando llegue la fecha de apertura que elegiste.</p>' +
+      '<h2>1. Crea tu cuenta y escribe</h2>' +
+      '<p class="sub">Para crear una carta, inicia sesión o regístrate con un nombre de usuario y una contraseña. En “Escribir” indica para quién es, redacta el mensaje y, si quieres, añade hasta cuatro fotos. Las fotos se reducen y se cifran en tu dispositivo antes de enviarse.</p>' +
+      '<h2>2. Elige la llave y la fecha</h2>' +
+      '<p class="sub">Escribe una llave secreta de al menos 8 caracteres o genera una automáticamente. Elige cuándo se podrá abrir: la fecha y hora se interpretan en la zona horaria de Cuba. De forma predeterminada, la carta se programa para la medianoche del 31 de diciembre de 2026.</p>' +
+      '<p class="sub">La llave es imprescindible para leer la carta y no se envía al servidor. Guárdala y compártela con cuidado; si la pierdes, no hay una opción para recuperarla. En el dispositivo donde creaste la carta puede quedar guardada para permitirte verla antes de la fecha.</p>' +
+      '<h2>3. Comparte el enlace</h2>' +
+      '<p class="sub">Cuando termine de crearse, copia el enlace de la carta y envíaselo a la persona. Envíale la llave por separado, preferiblemente por otro medio. El enlace por sí solo no permite leer el contenido.</p>' +
+      '<h2>4. Apertura y lectura</h2>' +
+      '<p class="sub">Antes de la fecha, quien recibe el enlace verá para quién es la carta, quién la envió y una cuenta atrás. Cuando llegue el momento, podrá abrir el enlace, escribir la llave y leer la carta y sus fotos. No necesita crear una cuenta. Si introduce una llave incorrecta, puede intentarlo de nuevo.</p>' +
+      '<h2>Privacidad y conservación</h2>' +
+      '<p class="sub">El texto y las fotos se cifran en el navegador antes de guardarse; el servidor no recibe la llave para descifrarlos. Para que la aplicación funcione, sí conserva algunos datos asociados, como el nombre de usuario del creador, el destinatario, la fecha de apertura y, si lo proporcionas, el WhatsApp. La llave no se guarda en el servidor.</p>' +
+      '<p class="sub">Mantén la llave en un lugar seguro y no borres los datos del navegador del dispositivo donde creaste la carta hasta haberla compartido y comprobado. En “Mis cartas” puedes consultar tus cartas, volver a abrirlas y copiar el enlace y la llave si está guardada en ese dispositivo.</p>' +
+      '<div class="acciones"><a class="btn" href="#/escribir">Escribir una carta</a><a class="btn sec" href="#/">Volver al inicio</a></div></section>';
   }
 
   function route() {
