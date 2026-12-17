@@ -111,6 +111,12 @@
     return c ? c.toLocaleUpperCase("es") : "";
   }
 
+  function enlaceCarta(id) {
+    var base = CFG.SITE_URL || (location.origin + location.pathname);
+    if (base.charAt(base.length - 1) !== "/") base += "/";
+    return base + "#/carta/" + encodeURIComponent(id);
+  }
+
   function htmlSobre(s, abierta, enlace) {
     var nombre = esc(s && s.destinatario ? s.destinatario : "Para ti");
     var id = s && s.id ? esc(s.id) : "";
@@ -577,7 +583,7 @@
                 mis[res.id] = llave;
                 localStorage.setItem(MIS_LLAVES, JSON.stringify(mis));
               } catch (x) {}
-              var enlace = location.origin + location.pathname + "#/carta/" + res.id;
+              var enlace = enlaceCarta(res.id);
               var waEnlace = "https://wa.me/?text=" + encodeURIComponent("Te escribí una carta. Ábrela aquí: " + enlace);
               var waLlave = "https://wa.me/?text=" + encodeURIComponent("La llave para abrir tu carta es: " + llave);
               f.style.display = "none";
@@ -639,7 +645,7 @@
         '<section class="pantalla"><p class="kicker">tuyas</p><h1>Mis cartas</h1>' +
         '<div class="lista">' +
         lista.map(function (c) {
-          var enlace = location.origin + location.pathname + "#/carta/" + c.id;
+          var enlace = enlaceCarta(c.id);
           var llave = mis[c.id] || "";
           var html =
             '<div class="item item-propia">' +

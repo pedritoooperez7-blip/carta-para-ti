@@ -1,0 +1,11 @@
+{
+  "name": "carta-para-ti",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "npm --prefix server install --omit=dev",
+    "start": "npm --prefix server start"
+  }
+}

@@ -1,4 +1,7 @@
-// El número de WhatsApp de cada carta viene de la API, no de aquí.
+var railwayURL = "https://carta-para-ti-production.up.railway.app";
+var githubPages = window.location.hostname === "pedritoooperez7-blip.github.io";
+
 window.CONFIG = {
-  API_URL: "https://carta-para-ti-production.up.railway.app"
+  API_URL: githubPages ? railwayURL : "",
+  SITE_URL: githubPages ? railwayURL : ""
 };

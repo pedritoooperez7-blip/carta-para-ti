@@ -1,6 +1,7 @@
 import express from "express";
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { pool, initDb } from "./db.js";
 import { bootstrap } from "./bootstrap.js";
 
@@ -283,6 +284,8 @@ app.delete("/api/cartas/:id", auth, wrap(async (req, res) => {
   if (r.rowCount === 0) return res.status(404).json({ error: "no_existe" });
   res.json({ ok: true });
 }));
+
+app.use(express.static(fileURLToPath(new URL("../../docs/", import.meta.url))));
 
 // ---------- Errores ----------
 
