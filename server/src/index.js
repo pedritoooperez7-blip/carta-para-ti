@@ -11,6 +11,7 @@ const DURACION_SESION = "30 days";
 const MAX_FOTOS = 4;
 
 app.disable("x-powered-by");
+// Railway pone un solo proxy delante. Con 1, req.ip es la del cliente, no la del proxy.
 app.set("trust proxy", 1);
 app.use(express.json({ limit: "8mb" }));
 
@@ -50,8 +51,24 @@ async function auth(req, res, next) {
   next();
 }
 
-// Límite simple de intentos de contraseña (en memoria, suficiente para una sola instancia).
+// Tope por IP y por usuario, en memoria (vale con una sola instancia).
 const intentos = new Map();
+const TOPE_INTENTOS = 5;
+const BLOQUEO_MS = 15 * 60 * 1000;
+
+function limitado(clave) {
+  const reg = intentos.get(clave);
+  return !!(reg && Date.now() < reg.hasta);
+}
+function anotar(clave) {
+  const reg = intentos.get(clave) || { n: 0, hasta: 0 };
+  reg.n += 1;
+  if (reg.n >= TOPE_INTENTOS) {
+    reg.hasta = Date.now() + BLOQUEO_MS;
+    reg.n = 0;
+  }
+  intentos.set(clave, reg);
+}
 
 // ---------- Públicas ----------
 
@@ -106,27 +123,53 @@ app.get("/api/cartas/:id/fotos/:n", wrap(async (req, res) => {
 app.post("/api/login", wrap(async (req, res) => {
   const usuario = String(req.body?.usuario || "").trim().slice(0, 60);
   const clave = String(req.body?.clave || "").slice(0, 200);
-  const llave = `${req.ip}|${usuario}`;
-  const reg = intentos.get(llave) || { n: 0, hasta: 0 };
-  if (Date.now() < reg.hasta) return res.status(429).json({ error: "espera" });
+  const claves = [`login:ip:${req.ip}`];
+  if (usuario) claves.push(`login:user:${usuario}`);
+  if (claves.some(limitado)) return res.status(429).json({ error: "espera" });
 
   const { rows } = await pool.query("select id, usuario, clave_hash from usuarios where usuario = $1", [usuario]);
   const ok = rows[0] && (await bcrypt.compare(clave, rows[0].clave_hash));
   if (!ok) {
     // Solo se guarda la hora del intento fallido: ni usuario, ni IP, ni contraseña.
     await pool.query("insert into intentos_login default values");
-    reg.n += 1;
-    if (reg.n >= 5) { reg.hasta = Date.now() + 15 * 60 * 1000; reg.n = 0; }
-    intentos.set(llave, reg);
+    claves.forEach(anotar);
     return res.status(401).json({ error: "datos" });
   }
-  intentos.delete(llave);
+  if (usuario) intentos.delete(`login:user:${usuario}`);
   const token = crypto.randomBytes(32).toString("base64url");
   await pool.query(
     `insert into sesiones (hash, usuario_id, expira) values ($1, $2, now() + interval '${DURACION_SESION}')`,
     [hash(token), rows[0].id]
   );
   res.json({ token, usuario: rows[0].usuario });
+}));
+
+app.post("/api/registro", wrap(async (req, res) => {
+  const usuario = String(req.body?.usuario || "").trim();
+  const clave = String(req.body?.clave || "");
+  if (!usuario || usuario.length > 60) return res.status(400).json({ error: "usuario" });
+  if (clave.length < 8 || clave.length > 200) return res.status(400).json({ error: "corta" });
+
+  const claves = [`reg:ip:${req.ip}`, `reg:user:${usuario}`];
+  if (claves.some(limitado)) return res.status(429).json({ error: "espera" });
+  claves.forEach(anotar);
+
+  const claveHash = await bcrypt.hash(clave, 12);
+  try {
+    const { rows } = await pool.query(
+      "insert into usuarios (usuario, clave_hash) values ($1, $2) returning id, usuario",
+      [usuario, claveHash]
+    );
+    const token = crypto.randomBytes(32).toString("base64url");
+    await pool.query(
+      `insert into sesiones (hash, usuario_id, expira) values ($1, $2, now() + interval '${DURACION_SESION}')`,
+      [hash(token), rows[0].id]
+    );
+    res.status(201).json({ token, usuario: rows[0].usuario });
+  } catch (e) {
+    if (e.code === "23505") return res.status(400).json({ error: "no_disponible" });
+    throw e;
+  }
 }));
 
 // ---------- Con sesión ----------

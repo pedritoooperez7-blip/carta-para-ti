@@ -93,7 +93,7 @@
     var logueado = !!sesion();
     var items = logueado
       ? [["/", "Sobres"], ["/escribir", "Escribir"], ["/mis-cartas", "Mis cartas"], ["/ajustes", "Ajustes"]]
-      : [["/", "Sobres"], ["/entrar", "Entrar"]];
+      : [["/", "Sobres"], ["/entrar", "Entrar"], ["/registro", "Registro"]];
     var actual = ruta();
     $nav.hidden = false;
     $nav.innerHTML = items.map(function (it) {
@@ -173,7 +173,8 @@
       '<section class="pantalla"><p class="kicker">cuenta</p><h1>Entrar</h1>' +
       '<form id="f" class="form"><label>Usuario<input name="usuario" autocomplete="username" required maxlength="60"></label>' +
       '<label>Contraseña<input name="clave" type="password" autocomplete="current-password" required maxlength="200"></label>' +
-      '<p class="fallo" id="err" hidden></p><button type="submit">Entrar</button></form></section>';
+      '<p class="fallo" id="err" hidden></p><button type="submit">Entrar</button></form>' +
+      '<p class="ayuda-enlace"><a href="#/registro">Crear una cuenta</a></p></section>';
     document.getElementById("f").addEventListener("submit", function (e) {
       e.preventDefault();
       var f = e.target, err = document.getElementById("err");
@@ -186,6 +187,34 @@
         })
         .catch(function (x) {
           err.textContent = x.status === 429 ? "Demasiados intentos. Espera unos minutos." : "Usuario o contraseña incorrectos.";
+          err.hidden = false;
+        });
+    });
+  }
+
+  function vistaRegistro() {
+    $app.innerHTML =
+      '<section class="pantalla"><p class="kicker">cuenta</p><h1>Crear cuenta</h1>' +
+      '<p class="aviso">Si pierdes el teléfono o borras los datos del navegador, tus cartas cifradas no se pueden recuperar.</p>' +
+      '<form id="f" class="form"><label>Usuario<input name="usuario" autocomplete="username" required maxlength="60"></label>' +
+      '<label>Contraseña (mínimo 8)<input name="clave" type="password" autocomplete="new-password" required minlength="8" maxlength="200"></label>' +
+      '<p class="fallo" id="err" hidden></p><button type="submit">Crear cuenta</button></form>' +
+      '<p class="ayuda-enlace"><a href="#/entrar">Ya tengo cuenta</a></p></section>';
+    document.getElementById("f").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var f = e.target, err = document.getElementById("err");
+      err.hidden = true;
+      api("/api/registro", { method: "POST", body: { usuario: f.usuario.value, clave: f.clave.value } })
+        .then(function (r) {
+          localStorage.setItem(TOKEN, r.token);
+          localStorage.setItem(USUARIO, r.usuario);
+          location.hash = "#/";
+        })
+        .catch(function (x) {
+          if (x.status === 429) err.textContent = "Demasiados intentos. Espera unos minutos.";
+          else if (x.message === "corta") err.textContent = "La contraseña debe tener al menos 8 caracteres.";
+          else if (x.message === "usuario") err.textContent = "Elige un usuario de hasta 60 caracteres.";
+          else err.textContent = "No se pudo crear la cuenta.";
           err.hidden = false;
         });
     });
@@ -587,6 +616,7 @@
   var rutas = [
     [/^\/$/, function () { return vistaInicio(); }],
     [/^\/entrar$/, function () { return vistaEntrar(); }],
+    [/^\/registro$/, function () { return vistaRegistro(); }],
     [/^\/escribir$/, protegida(function () { return vistaEscribir(); })],
     [/^\/mis-cartas$/, protegida(function () { return vistaMisCartas(); })],
     [/^\/ajustes$/, protegida(function () { return vistaAjustes(); })],
