@@ -278,6 +278,7 @@ h2 {
 }
 .fallo { color: #ff9bb0; }
 
+.nav[hidden] { display: none !important; }
 .nav {
   position: fixed;
   bottom: 0; left: 0; right: 0;
@@ -584,17 +585,15 @@ h2 {
 .tarjeta-palabra .fallo { color: #a33; font-size: 0.9rem; margin: 0 0 10px; }
 
 .carta-abierta {
-  background:
-    linear-gradient(180deg, rgba(255,255,255,.55), transparent 90px),
-    #fbf6ee;
+  background: transparent;
   color: #3b2a30;
-  padding: 42px 28px 36px;
-  max-width: 460px;
-  margin: 8px auto 0;
+  padding: 8px 2px 12px;
+  max-width: none;
+  margin: 0;
   text-align: center;
-  min-height: 100%;
-  border-radius: 22px;
-  box-shadow: 0 24px 60px rgba(80, 30, 40, 0.08);
+  min-height: auto;
+  border-radius: 0;
+  box-shadow: none;
 }
 .kicker-carta {
   text-transform: uppercase;
@@ -648,19 +647,74 @@ h2 {
   color: #3a241c;
 }
 .cuerpo-carta p { margin: 0 0 14px; }
+.cierre-carta {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+}
 .firma-carta {
   font-family: "Great Vibes", cursive;
-  font-size: 2.6rem;
+  font-size: clamp(2.4rem, 9vw, 2.8rem);
   color: #8c3a4a;
-  margin: 22px 0 4px;
+  margin: 0;
+  line-height: 0.9;
+  text-align: left;
+}
+.firma-nombre {
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-style: italic;
+  font-weight: 500;
+  font-size: 1.28rem;
+  color: #7a3e48;
+  margin-left: 4px;
+  letter-spacing: 0.01em;
+  position: relative;
+  top: -0.42em;
+  white-space: nowrap;
+}
+.btn-musica-carta {
+  flex: none;
+  display: inline-flex !important;
+  align-items: center;
+  gap: 8px;
+  background: linear-gradient(180deg, #e0c07a, #c6a15b) !important;
+  color: #fff !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  padding: 7px 14px 7px 7px !important;
+  box-shadow: 0 8px 18px rgba(120, 86, 28, 0.22) !important;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: 1.05rem;
   line-height: 1;
 }
-.corazon-final {
-  margin: 0 0 16px;
-  color: #8c3a4a;
-  font-size: 1rem;
-  opacity: 0.8;
+.btn-musica-carta .play {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: #3a74b8;
+  display: grid;
+  place-items: center;
 }
+.btn-musica-carta .play::before {
+  content: "";
+  display: block;
+  border-style: solid;
+  border-width: 5px 0 5px 8px;
+  border-color: transparent transparent transparent #fff;
+  margin-left: 2px;
+}
+.btn-musica-carta.on .play::before {
+  border: 0;
+  width: 9px;
+  height: 10px;
+  margin: 0;
+  background:
+    linear-gradient(#fff, #fff) left / 3px 100% no-repeat,
+    linear-gradient(#fff, #fff) right / 3px 100% no-repeat;
+}
+.corazon-final { display: none; }
 .acciones-carta { justify-content: center; }
 .acciones-carta .btn {
   background: #8b2e3c;
@@ -673,13 +727,19 @@ h2 {
   border-color: #c4a090;
 }
 
-body:has(.carta-abierta) { background: #faf6ee; }
-body:has(.carta-abierta) .sky { display: none; }
-body:has(.carta-abierta) .musica,
-body:has(.carta-abierta) .reporte {
-  background: #f0e6dc;
-  color: #8b2e3c;
-  border-color: #d4c4b4;
+body:has(.carta-abierta),
+body.leyendo {
+  background: #faf6ee;
+  padding-bottom: env(safe-area-inset-bottom, 0);
+}
+body:has(.carta-abierta) .sky,
+body.leyendo .sky,
+body.leyendo .nav,
+body.leyendo .musica,
+body.leyendo .reporte { display: none !important; }
+body.leyendo .app {
+  max-width: 520px;
+  padding: 18px 16px 32px;
 }
 
 /* Panel reportar */

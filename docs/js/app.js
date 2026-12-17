@@ -294,6 +294,7 @@
   }
 
   function vistaCarta(id) {
+    $nav.hidden = true;
     return api("/api/cartas/" + encodeURIComponent(id)).then(function (m) {
       if (!m.abierta) return pantallaEspera(m, id);
       var llave = sessionStorage.getItem("llave-" + id);
@@ -387,8 +388,11 @@
       return Promise.all(fotosPromesas).then(function (fotos) {
         sessionStorage.setItem("llave-" + id, llave);
         $nav.hidden = true;
+        document.body.classList.add("leyendo");
         var fechaTxt = "";
         try { fechaTxt = new Date(m.abre_en || Date.now()).toLocaleDateString("es", { day: "numeric", month: "long" }); } catch (x) {}
+        var autor = String((m && m.autor) || datos.autor || "").trim();
+        if (!autor && sesion()) autor = localStorage.getItem(USUARIO) || "";
         $app.innerHTML =
           '<article class="carta-abierta pantalla">' +
           '<p class="kicker-carta">una carta</p>' +
@@ -397,19 +401,28 @@
           '<div class="regla-carta"></div>' +
           (fotos.length ? '<div class="fotos-carta">' + fotos.map(function (src) { return '<img alt="" src="' + esc(src) + '">'; }).join("") + "</div>" : "") +
           '<div class="cuerpo-carta">' + datos.parrafos.map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("") + "</div>" +
-          '<p class="firma-carta">Te quiero</p>' +
-          '<p class="corazon-final" aria-hidden="true">♥</p>' +
-          '<div class="acciones acciones-carta">' +
-          (m.whatsapp ? '<a class="btn" target="_blank" rel="noopener" href="https://wa.me/' + esc(m.whatsapp) + '?text=' + encodeURIComponent("Leí tu carta") + '">Responder por WhatsApp</a>' : "") +
-          '<button class="btn sec" id="brindis" type="button">Brindar · Feliz 2027</button>' +
-          '</div></article>';
-        document.getElementById("brindis").addEventListener("click", function () {
-          var v = document.createElement("div");
-          v.className = "brindis";
-          v.textContent = "Feliz 2027 🥂";
-          v.addEventListener("click", function () { v.remove(); });
-          document.body.appendChild(v);
-        });
+          '<div class="cierre-carta">' +
+          '<p class="firma-carta">Te quiero' + (autor ? '<span class="firma-nombre">, ' + esc(autor) + "</span>" : "") + "</p>" +
+          '<button class="btn-musica-carta" id="musica-carta" type="button" aria-label="Música"><span class="play" aria-hidden="true"></span><span>Música</span></button>' +
+          "</div></article>";
+        var btnCarta = document.getElementById("musica-carta");
+        var audioCarta = document.getElementById("musica");
+        function pintarMusica() {
+          if (!btnCarta) return;
+          var on = audioCarta && !audioCarta.paused;
+          btnCarta.classList.toggle("on", on);
+          var etiq = btnCarta.querySelector("span:last-child");
+          if (etiq) etiq.textContent = on ? "Pausa" : "Música";
+        }
+        if (btnCarta && audioCarta) {
+          pintarMusica();
+          btnCarta.addEventListener("click", function () {
+            if (audioCarta.paused) audioCarta.play().then(pintarMusica).catch(function () {});
+            else { audioCarta.pause(); pintarMusica(); }
+            var fijo = document.getElementById("btn-musica");
+            if (fijo) fijo.textContent = audioCarta.paused ? "♪" : "❚❚";
+          });
+        }
       });
     });
   }
@@ -515,7 +528,7 @@
       var texto = f.texto.value.trim();
       if (!texto) { err.textContent = "Escribe algo."; err.hidden = false; return; }
       var parrafos = texto.split(/\n+/).map(function (p) { return p.trim(); }).filter(Boolean);
-      var datos = { titulo: "Para " + f.destinatario.value.trim(), parrafos: parrafos };
+      var datos = { titulo: "Para " + f.destinatario.value.trim(), parrafos: parrafos, autor: localStorage.getItem(USUARIO) || "" };
       var boton = f.querySelector('[type=submit]');
       var progreso = document.getElementById("listo");
       boton.disabled = true; boton.textContent = "Creando…";
@@ -697,6 +710,7 @@
 
   function route() {
     if (limpiar) { limpiar(); limpiar = null; }
+    document.body.classList.remove("leyendo");
     renderNav();
     var r = ruta();
     var partes = r.split("/");

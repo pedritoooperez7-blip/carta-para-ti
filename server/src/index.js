@@ -103,7 +103,7 @@ app.get("/api/cartas/:id", wrap(async (req, res) => {
   const c = rows[0];
   const abierta = Date.now() >= new Date(c.abre_en).getTime();
   const inicial = Array.from(String(c.usuario || "").trim())[0] || "";
-  const base = { id: c.id, destinatario: c.destinatario, abre_en: c.abre_en, abierta, inicial: inicial.toLocaleUpperCase("es") };
+  const base = { id: c.id, destinatario: c.destinatario, abre_en: c.abre_en, abierta, inicial: inicial.toLocaleUpperCase("es"), autor: c.usuario || "" };
   // El contenido solo sale cuando el servidor decide que la carta ya se puede abrir.
   if (!abierta) return res.json(base);
   res.json({ ...base, sobre: c.sobre, fotos: c.fotos, whatsapp: c.whatsapp || null });
