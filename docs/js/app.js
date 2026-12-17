@@ -442,22 +442,72 @@
     });
   }
 
-  function resizeImagen(file) {
+  function comprimirImagen(fuente) {
+    var w0 = fuente.naturalWidth || fuente.width;
+    var h0 = fuente.naturalHeight || fuente.height;
+    if (!w0 || !h0) throw new Error("foto_invalida");
+    var escala = Math.min(1, 1280 / Math.max(w0, h0));
+    var tw = Math.max(1, Math.round(w0 * escala));
+    var th = Math.max(1, Math.round(h0 * escala));
+    var canvas = document.createElement("canvas");
+    var ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("foto_invalida");
+    var calidad = 0.72;
+    var data = "";
+    for (var i = 0; i < 8; i++) {
+      canvas.width = tw;
+      canvas.height = th;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, tw, th);
+      ctx.drawImage(fuente, 0, 0, tw, th);
+      try { data = canvas.toDataURL("image/jpeg", calidad); }
+      catch (e) { throw new Error("foto_invalida"); }
+      if (data && data.indexOf("data:image/jpeg") === 0 && data.length <= 120000) return data;
+      if (calidad > 0.5) calidad = Math.round((calidad - 0.1) * 100) / 100;
+      else {
+        tw = Math.max(480, Math.round(tw * 0.75));
+        th = Math.max(480, Math.round(th * 0.75));
+        calidad = 0.62;
+      }
+    }
+    if (data && data.indexOf("data:image/") === 0 && data.length <= 180000) return data;
+    throw new Error("foto_grande");
+  }
+
+  function resizeConImage(file) {
     return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
       var img = new Image();
+      var listo = false;
+      function terminar(fn, val) {
+        if (listo) return;
+        listo = true;
+        clearTimeout(timer);
+        URL.revokeObjectURL(url);
+        img.onload = img.onerror = null;
+        img.src = "";
+        fn(val);
+      }
+      var timer = setTimeout(function () { terminar(reject, new Error("foto_invalida")); }, 25000);
       img.onload = function () {
-        var max = 900, s = Math.min(1, max / Math.max(img.width, img.height));
-        var c = document.createElement("canvas");
-        c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
-        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-        var data = c.toDataURL("image/jpeg", 0.6);
-        if (data.length > 150000) data = c.toDataURL("image/jpeg", 0.5);
-        if (data.length > 150000) data = c.toDataURL("image/jpeg", 0.4);
-        resolve(data);
+        try { terminar(resolve, comprimirImagen(img)); }
+        catch (e) { terminar(reject, e && e.message ? e : new Error("foto_invalida")); }
       };
-      img.onerror = function () { reject(new Error("foto_invalida")); };
-      img.src = URL.createObjectURL(file);
+      img.onerror = function () { terminar(reject, new Error("foto_invalida")); };
+      img.src = url;
     });
+  }
+
+  function resizeImagen(file) {
+    if (!file || !file.size) return Promise.reject(new Error("foto_invalida"));
+    if (file.size > 30 * 1024 * 1024) return Promise.reject(new Error("foto_grande"));
+    if (window.createImageBitmap) {
+      return createImageBitmap(file).then(function (bmp) {
+        try { return comprimirImagen(bmp); }
+        finally { if (bmp.close) bmp.close(); }
+      }, function () { return resizeConImage(file); });
+    }
+    return resizeConImage(file);
   }
 
   function cubaAISO(valor) {
@@ -512,7 +562,8 @@
       '<form id="f" class="form">' +
       '<label>Para<input name="destinatario" maxlength="60" required></label>' +
       '<label>Tu carta<textarea name="texto" maxlength="1500" rows="10" required></textarea></label>' +
-      '<label>Fotos (hasta 4)<input name="fotos" type="file" accept="image/*" multiple></label>' +
+      '<label>Fotos (hasta 4)<input name="fotos" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple></label>' +
+      '<p class="pista" id="fotos-nota">En el iPhone se convierten a JPG. Se reducen aquí antes de subir.</p>' +
       '<label>Tu WhatsApp para las respuestas (opcional)<input name="whatsapp" inputmode="tel" maxlength="20" placeholder="53 + número"></label>' +
       '<label>Llave<div class="fila"><input name="llave" minlength="8" maxlength="80" required>' +
       '<button type="button" class="sec" id="gen">Generar</button></div></label>' +
@@ -531,6 +582,14 @@
     });
     document.getElementById("defecto").addEventListener("click", function () {
       document.querySelector('[name=abrir]').value = "2026-12-31T00:00";
+    });
+    document.querySelector('[name=fotos]').addEventListener("change", function (ev) {
+      var nota = document.getElementById("fotos-nota");
+      var n = ev.target.files ? ev.target.files.length : 0;
+      if (!nota) return;
+      if (!n) nota.textContent = "En el iPhone se convierten a JPG. Se reducen aquí antes de subir.";
+      else if (n > 4) nota.textContent = "Elegiste " + n + ". Solo se suben las 4 primeras.";
+      else nota.textContent = n + (n === 1 ? " foto lista para subir." : " fotos listas para subir.");
     });
     document.getElementById("f").addEventListener("submit", function (e) {
       e.preventDefault();
@@ -553,35 +612,34 @@
       }
       setProg(8, archivos.length ? "Procesando fotos…" : "Preparando…");
       var totalFotos = archivos.length;
-      var hechas = 0;
-      function resizeConProgreso(file) {
-        return resizeImagen(file).then(function (data) {
-          hechas += 1;
-          var pct = totalFotos ? 8 + Math.round((hechas / totalFotos) * 32) : 40;
-          setProg(pct, "Foto " + hechas + " de " + totalFotos + " lista…");
-          return data;
-        });
-      }
-      Promise.all(archivos.map(resizeConProgreso)).then(function (fotos) {
-        setProg(45, "Cifrando el texto…");
-        return Caja.cifrarTexto(llave, JSON.stringify(datos)).then(function (sobre) {
-          setProg(55, totalFotos ? "Cifrando fotos…" : "Preparando envío…");
-          var fHechas = 0;
-          function cifrarFoto(src) {
-            return Caja.cifrarTexto(llave, src).then(function (pack) {
-              fHechas += 1;
-              if (totalFotos) setProg(55 + Math.round((fHechas / totalFotos) * 25), "Cifrando foto " + fHechas + " de " + totalFotos + "…");
-              return pack;
+      var prepProm = Caja.preparar(llave);
+      var chain = prepProm.then(function (prep) {
+        var fotosCifradas = [];
+        var paso = Promise.resolve();
+        archivos.forEach(function (file, idx) {
+          paso = paso.then(function () {
+            setProg(10 + Math.round((idx / Math.max(totalFotos, 1)) * 55), "Procesando foto " + (idx + 1) + " de " + totalFotos + "…");
+            return resizeImagen(file).then(function (data) {
+              setProg(10 + Math.round(((idx + 0.65) / Math.max(totalFotos, 1)) * 55), "Cifrando foto " + (idx + 1) + " de " + totalFotos + "…");
+              return Caja.cifrarConPrep(prep, data).then(function (pack) { fotosCifradas.push(pack); });
             });
-          }
-          return Promise.all(fotos.map(cifrarFoto)).then(function (fotosCifradas) {
+          });
+        });
+        return paso.then(function () {
+          setProg(72, "Cifrando el texto…");
+          return Caja.cifrarConPrep(prep, JSON.stringify(datos)).then(function (sobre) {
+            return { sobre: sobre, fotos: fotosCifradas };
+          });
+        });
+      });
+      chain.then(function (armado) {
             setProg(85, "Subiendo al servidor…");
             return api("/api/cartas", {
               method: "POST",
               body: {
                 destinatario: f.destinatario.value.trim(),
-                sobre: sobre,
-                fotos: fotosCifradas,
+                sobre: armado.sobre,
+                fotos: armado.fotos,
                 whatsapp: (f.whatsapp.value || "").replace(/\D/g, "").slice(0, 20) || null,
                 abre_en: abrir
               }
@@ -615,13 +673,13 @@
                 compartir({ title: "Una carta para ti", text: textoTodo }, textoTodo, aviso);
               });
             });
-          });
-        });
       }).catch(function (x) {
         var detalle = "";
         if (x && x.status === 401) detalle = "Tu sesión caducó. Vuelve a entrar.";
         else if (x && x.message === "Failed to fetch") detalle = "No hay conexión con el servidor. Revisa tu internet.";
-        else if (x && x.message === "foto_invalida") detalle = "No se pudo leer una de las fotos. Prueba con otra imagen.";
+        else if (x && x.message === "foto_invalida") detalle = "No se pudo leer una de las fotos. Elige JPG o PNG desde la galería.";
+        else if (x && x.message === "foto_grande") detalle = "Una foto es demasiado pesada. Prueba con otra o sube menos.";
+        else if (x && (x.name === "RangeError" || /too many arguments|Maximum call stack/i.test(String(x.message || "")))) detalle = "El teléfono no pudo preparar las fotos. Prueba con una sola.";
         else if (x && x.message === "sobre") detalle = "Error al cifrar o enviar el texto (código: sobre).";
         else if (x && x.message === "fotos") detalle = "Error con las fotos (código: fotos). Prueba con menos o más pequeñas.";
         else if (x && x.message === "destinatario") detalle = "Revisa el nombre del destinatario.";

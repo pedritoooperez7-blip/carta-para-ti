@@ -3,11 +3,18 @@
   var ITER = 150000;
 
   function bytesABase64Url(bytes) {
-    var s = "";
-    for (var i = 0; i < bytes.length; i += 0x8000) {
-      s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    // Safari (sobre todo en el iPhone) lanza "too many arguments" si apply
+    // recibe un trozo grande, y falla con subarray de offset distinto de 0.
+    // Por eso se copia a un array corto antes de llamar a fromCharCode.
+    var bin = "";
+    var PASO = 4096;
+    for (var i = 0; i < bytes.length; i += PASO) {
+      var n = Math.min(PASO, bytes.length - i);
+      var tmp = new Array(n);
+      for (var k = 0; k < n; k++) tmp[k] = bytes[i + k];
+      bin += String.fromCharCode.apply(null, tmp);
     }
-    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
 
   function bytesFromB64url(str) {
@@ -49,6 +56,28 @@
       false,
       ["encrypt", "decrypt"]
     );
+  }
+
+  async function preparar(llave) {
+    var clave = normalizarLlave(llave);
+    if (clave.length < 8) throw new Error("llave");
+    var salt = crypto.getRandomValues(new Uint8Array(16));
+    var key = await derivar(clave, salt);
+    return { salt: salt, key: key, s: bytesABase64Url(salt) };
+  }
+
+  async function cifrarConPrep(prep, texto) {
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    var cifrado = new Uint8Array(await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv: iv },
+      prep.key,
+      new TextEncoder().encode(texto)
+    ));
+    return {
+      s: prep.s,
+      i: bytesABase64Url(iv),
+      c: bytesABase64Url(cifrado)
+    };
   }
 
   async function cifrarTexto(llave, texto) {
@@ -107,6 +136,8 @@
   root.Caja = {
     normalizarLlave: normalizarLlave,
     generarLlave: generarLlave,
+    preparar: preparar,
+    cifrarConPrep: cifrarConPrep,
     cifrarTexto: cifrarTexto,
     descifrarTexto: descifrarTexto,
     empaquetar: empaquetar,
