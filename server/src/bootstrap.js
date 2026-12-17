@@ -3,7 +3,6 @@ import { pool } from "./db.js";
 
 // Los cinco sobres ya están en la base. Si falta uno, se avisa y la API arranca igual.
 const SOBRES = ["pareja", "familia", "amigo", "gisela", "neida"];
-const WHATSAPP_PEDRO = "5352677163";
 
 export async function bootstrap() {
   const usuario = process.env.ADMIN_USER;
@@ -26,11 +25,6 @@ export async function bootstrap() {
     const ya = await pool.query("select id from cartas where id = $1", [id]);
     if (!ya.rows[0]) {
       console.warn(`No está el sobre "${id}". No se carga desde archivos; la API sigue arrancando.`);
-      continue;
     }
-    await pool.query(
-      "update cartas set whatsapp = $1 where id = $2 and whatsapp is null",
-      [WHATSAPP_PEDRO, id]
-    );
   }
 }
