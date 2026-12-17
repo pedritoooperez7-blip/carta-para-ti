@@ -82,7 +82,7 @@ function APERTURA_ISO() { return "2027-01-01T05:00:00.000Z"; }
 
 app.get("/api/sobres", auth, wrap(async (req, res) => {
   const { rows } = await pool.query(
-    "select id, destinatario, abre_en from cartas where tipo = 'sobre' and usuario_id = $1 order by id",
+    "select id, destinatario, abre_en from cartas where usuario_id = $1 order by creado desc",
     [req.usuario.id]
   );
   res.json(rows.map((r) => ({ id: r.id, destinatario: r.destinatario, abre_en: r.abre_en,
@@ -199,7 +199,7 @@ app.post("/api/clave", auth, wrap(async (req, res) => {
 
 app.get("/api/mis-cartas", auth, wrap(async (req, res) => {
   const { rows } = await pool.query(
-    "select id, destinatario, abre_en, tipo, creado from cartas where usuario_id = $1 and tipo = 'libre' order by creado desc",
+    "select id, destinatario, abre_en, tipo, creado from cartas where usuario_id = $1 order by creado desc",
     [req.usuario.id]
   );
   res.json(rows);
@@ -254,7 +254,7 @@ app.post("/api/cartas", auth, wrap(async (req, res) => {
     await client.query("begin");
     await client.query(
       `insert into cartas (id, usuario_id, destinatario, tipo, abre_en, sobre, whatsapp)
-       values ($1, $2, $3, 'libre', $4, $5, $6)`,
+       values ($1, $2, $3, 'sobre', $4, $5, $6)`,
       [id, req.usuario.id, destinatario, abreEn, JSON.stringify(req.body.sobre), whatsappRaw || null]
     );
     for (let n = 0; n < fotos.length; n++) {
@@ -272,9 +272,9 @@ app.post("/api/cartas", auth, wrap(async (req, res) => {
 
 app.delete("/api/cartas/:id", auth, wrap(async (req, res) => {
   if (!ID_VALIDO.test(req.params.id)) return res.status(404).json({ error: "no_existe" });
-  // Solo cartas propias y nunca los sobres.
+  // Solo cartas propias.
   const r = await pool.query(
-    "delete from cartas where id = $1 and usuario_id = $2 and tipo = 'libre'",
+    "delete from cartas where id = $1 and usuario_id = $2",
     [req.params.id, req.usuario.id]
   );
   if (r.rowCount === 0) return res.status(404).json({ error: "no_existe" });
