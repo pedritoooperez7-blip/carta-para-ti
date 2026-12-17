@@ -696,9 +696,17 @@
     $app.innerHTML =
       '<section class="pantalla"><p class="kicker">cuenta</p><h1>Ajustes</h1>' +
       '<p class="sub">Sesión de ' + esc(u) + '</p>' +
+      '<h2 class="titulo-reporte">Ayuda y sugerencias</h2>' +
+      '<p class="sub">Cuéntanos si algo no funciona o comparte una idea para mejorar la web.</p>' +
+      '<div class="acciones acciones-ajustes">' +
+      '<button class="btn sec btn-ajustes-contacto" id="ajustes-reporte" type="button"><span class="icono-ajustes" aria-hidden="true">!</span><span>Reportar un problema</span></button>' +
+      '<button class="btn sec btn-ajustes-contacto" id="ajustes-idea" type="button"><span class="icono-ajustes" aria-hidden="true">✦</span><span>Enviar una idea</span></button>' +
+      '</div>' +
       '<div class="acciones">' +
       '<button class="sec" id="salir" type="button">Cerrar sesión</button>' +
       '</div></section>';
+    document.getElementById("ajustes-reporte").addEventListener("click", abrirReporte);
+    document.getElementById("ajustes-idea").addEventListener("click", abrirIdea);
     document.getElementById("salir").addEventListener("click", function () {
       localStorage.removeItem(TOKEN);
       localStorage.removeItem(USUARIO);
@@ -791,6 +799,32 @@
       cerrarReporte();
     });
   }
+
+  function abrirIdea() {
+    cerrarReporte();
+    var panel = document.createElement("div");
+    panel.id = "panel-reporte";
+    panel.className = "panel-reporte";
+    panel.innerHTML =
+      '<div class="panel-reporte-caja">' +
+      '<button type="button" class="panel-reporte-cerrar" id="idea-cerrar" aria-label="Cerrar">×</button>' +
+      '<p class="kicker">ideas</p>' +
+      '<h2 class="titulo-reporte">Comparte tu idea</h2>' +
+      '<p class="sub">¿Qué te gustaría que mejoráramos o agregáramos? Se abrirá WhatsApp con tu mensaje listo.</p>' +
+      '<label class="rep-label" for="idea-texto">Tu idea<textarea id="idea-texto" rows="4" maxlength="1000" placeholder="Escribe tu sugerencia…"></textarea></label>' +
+      '<button type="button" class="btn" id="idea-enviar">Enviar por WhatsApp</button>' +
+      '</div>';
+    document.body.appendChild(panel);
+    document.getElementById("idea-cerrar").addEventListener("click", cerrarReporte);
+    panel.addEventListener("click", function (e) { if (e.target === panel) cerrarReporte(); });
+    document.getElementById("idea-enviar").addEventListener("click", function () {
+      var txt = (document.getElementById("idea-texto").value || "").trim();
+      if (!txt) { document.getElementById("idea-texto").focus(); return; }
+      abrirWhatsAppReporte("Hola, quiero compartir una idea para mejorar la web:\n\n" + txt);
+      cerrarReporte();
+    });
+  }
+
   var btnReporte = document.getElementById("btn-reporte");
   if (btnReporte) btnReporte.addEventListener("click", abrirReporte);
 
