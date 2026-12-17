@@ -458,26 +458,23 @@
               var waEnlace = "https://wa.me/?text=" + encodeURIComponent("Te escribí una carta. Ábrela aquí: " + enlace);
               var waLlave = "https://wa.me/?text=" + encodeURIComponent("La llave para abrir tu carta es: " + llave);
               f.style.display = "none";
+              var textoTodo = "Te escribí una carta.\nEnlace: " + enlace + "\nLlave: " + llave;
               document.getElementById("listo").innerHTML =
-                '<div class="aviso">' +
-                '<h2>¡Carta creada con éxito!</h2>' +
-                '<p class="sub">Guarda o comparte estos datos. Sin la llave no se puede abrir.</p>' +
-                '<p><b>Enlace de la carta</b><br><a href="' + esc(enlace) + '">' + esc(enlace) + "</a></p>" +
-                '<p><b>Llave (contraseña)</b><br><code style="font-size:1.1em">' + esc(llave) + "</code></p>" +
-                '<div class="acciones">' +
-                '<a class="btn" target="_blank" rel="noopener" href="' + esc(waEnlace) + '">Compartir enlace por WhatsApp</a>' +
-                '<a class="btn sec" target="_blank" rel="noopener" href="' + esc(waLlave) + '">Compartir llave por WhatsApp</a>' +
-                '<button type="button" class="sec" id="sh-enlace">Copiar / compartir enlace</button>' +
-                '<button type="button" class="sec" id="sh-llave">Copiar / compartir llave</button>' +
-                '<a class="btn sec" href="#/escribir">Escribir otra carta</a>' +
+                '<div class="aviso aviso-compacto">' +
+                '<h2>¡Carta creada!</h2>' +
+                '<p class="sub">Sin la llave no se puede abrir. Guárdala o compártela.</p>' +
+                '<p class="dato"><span class="etiqueta">Enlace</span><br><a href="' + esc(enlace) + '">' + esc(enlace) + "</a></p>" +
+                '<p class="dato"><span class="etiqueta">Llave</span><br><code>' + esc(llave) + "</code></p>" +
+                '<div class="acciones acciones-compactas">' +
+                '<button type="button" class="btn" id="sh-todo">Copiar enlace y llave</button>' +
+                '<a class="btn sec" target="_blank" rel="noopener" href="' + esc(waEnlace) + '">WhatsApp: enlace</a>' +
+                '<a class="btn sec" target="_blank" rel="noopener" href="' + esc(waLlave) + '">WhatsApp: llave</a>' +
+                '<a class="btn sec" href="#/escribir">Otra carta</a>' +
                 '</div>' +
                 '<p class="pista" id="copiado" hidden></p></div>';
               var aviso = document.getElementById("copiado");
-              document.getElementById("sh-enlace").addEventListener("click", function () {
-                compartir({ title: "Una carta para ti", text: "Te escribí una carta. Ábrela aquí:", url: enlace }, enlace, aviso);
-              });
-              document.getElementById("sh-llave").addEventListener("click", function () {
-                compartir({ title: "Llave de tu carta", text: "La llave para abrir tu carta es: " + llave }, llave, aviso);
+              document.getElementById("sh-todo").addEventListener("click", function () {
+                compartir({ title: "Una carta para ti", text: textoTodo }, textoTodo, aviso);
               });
             });
           });
@@ -500,15 +497,55 @@
           '<div class="acciones"><a class="btn" href="#/escribir">Escribir una</a></div></section>';
         return;
       }
+      var mis = {};
+      try { mis = JSON.parse(localStorage.getItem(MIS_LLAVES) || "{}"); } catch (x) {}
       $app.innerHTML =
         '<section class="pantalla"><p class="kicker">tuyas</p><h1>Mis cartas</h1>' +
         '<div class="lista">' +
         lista.map(function (c) {
-          return '<a class="item" href="#/carta/' + esc(c.id) + '">' +
-            '<span>' + esc(c.destinatario) + '</span>' +
-            '<small>' + textoCuba(c.abre_en) + '</small></a>';
+          var enlace = location.origin + location.pathname + "#/carta/" + c.id;
+          var llave = mis[c.id] || "";
+          var html =
+            '<div class="item item-propia">' +
+            '<div class="item-cabecera">' +
+            '<span class="item-nombre">' + esc(c.destinatario) + '</span>' +
+            '<small>' + textoCuba(c.abre_en) + '</small></div>';
+          if (llave) {
+            html +=
+              '<p class="dato dato-llave"><span class="etiqueta">Llave</span> <code>' + esc(llave) + '</code></p>' +
+              '<div class="acciones acciones-compactas">' +
+              '<button type="button" class="btn sec btn-copiar-llave" data-llave="' + esc(llave) + '">Copiar llave</button>' +
+              '<button type="button" class="btn sec btn-copiar-todo" data-enlace="' + esc(enlace) + '" data-llave="' + esc(llave) + '">Copiar enlace y llave</button>' +
+              '<a class="btn sec" href="#/carta/' + esc(c.id) + '">Abrir carta</a>' +
+              '</div>';
+          } else {
+            html +=
+              '<p class="pista">No tienes la llave guardada en este dispositivo.</p>' +
+              '<div class="acciones acciones-compactas">' +
+              '<a class="btn sec" href="#/carta/' + esc(c.id) + '">Abrir carta</a>' +
+              '</div>';
+          }
+          html += '</div>';
+          return html;
         }).join("") +
-        '</div></section>';
+        '</div><p class="pista" id="copiado-mis" hidden></p></section>';
+      var aviso = document.getElementById("copiado-mis");
+      var botonesLlave = $app.querySelectorAll(".btn-copiar-llave");
+      for (var i = 0; i < botonesLlave.length; i++) {
+        botonesLlave[i].addEventListener("click", function (ev) {
+          var k = ev.currentTarget.getAttribute("data-llave");
+          compartir({ title: "Llave de tu carta", text: "La llave para abrir tu carta es: " + k }, k, aviso);
+        });
+      }
+      var botonesTodo = $app.querySelectorAll(".btn-copiar-todo");
+      for (var j = 0; j < botonesTodo.length; j++) {
+        botonesTodo[j].addEventListener("click", function (ev) {
+          var el = ev.currentTarget.getAttribute("data-enlace");
+          var k = ev.currentTarget.getAttribute("data-llave");
+          var txt = "Te escribí una carta.\nEnlace: " + el + "\nLlave: " + k;
+          compartir({ title: "Una carta para ti", text: txt }, txt, aviso);
+        });
+      }
     });
   }
 
