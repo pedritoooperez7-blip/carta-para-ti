@@ -104,6 +104,61 @@
     }).join("");
   }
 
+  function htmlSobre(s, abierta, enlace) {
+    var nombre = esc(s && s.destinatario ? s.destinatario : "Para ti");
+    var id = s && s.id ? esc(s.id) : "";
+    var tag = enlace && id ? "a" : "div";
+    var attrs = enlace && id
+      ? ' href="#/carta/' + id + '" aria-label="Abrir la carta para ' + nombre + '"'
+      : ' aria-hidden="true"';
+    return "<" + tag + ' class="sobre' + (abierta ? " abierto" : "") + '"' + attrs + ">" +
+      '<span class="respaldo"></span>' +
+      '<span class="hoja"><span>Para ti</span></span>' +
+      '<span class="frente"></span>' +
+      '<span class="solapa"></span>' +
+      '<span class="sello">P</span>' +
+      '<span class="nombre">' + nombre + "</span>" +
+      '<small class="estado">' + (abierta ? "Ábrela" : "Cerrada") + "</small>" +
+      "</" + tag + ">";
+  }
+
+  function engancharSobres(raiz) {
+    var nodos = (raiz || $app).querySelectorAll("a.sobre");
+    for (var i = 0; i < nodos.length; i++) {
+      nodos[i].addEventListener("click", function (ev) {
+        var a = ev.currentTarget;
+        if (!a.classList.contains("abierto")) return;
+        if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        ev.preventDefault();
+        var href = a.getAttribute("href") || "";
+        a.classList.add("abriendo");
+        setTimeout(function () {
+          location.hash = href.charAt(0) === "#" ? href.slice(1) : href;
+        }, 560);
+      });
+    }
+  }
+
+  function asegurarCielo() {
+    if (document.getElementById("cielo")) return;
+    var sky = document.createElement("div");
+    sky.id = "cielo";
+    sky.className = "sky";
+    sky.setAttribute("aria-hidden", "true");
+    var spots = [8, 27, 48, 69, 86];
+    var durs = [15, 18, 16, 19, 14];
+    var delays = [-2, -7, -1, -5, -9];
+    for (var i = 0; i < spots.length; i++) {
+      var h = document.createElement("span");
+      h.className = "heart";
+      h.style.left = spots[i] + "%";
+      h.style.animationDuration = durs[i] + "s";
+      h.style.animationDelay = delays[i] + "s";
+      sky.appendChild(h);
+    }
+    document.body.appendChild(sky);
+  }
+
   function ruta() {
     var p = location.hash.replace(/^#/, "");
     return p || "/";
@@ -150,15 +205,14 @@
           '<span class="corazon">♥</span>' +
           '<p class="kicker">con amor</p><h1>Para ti</h1>' +
           '<p class="sub">Estos sobres se abren a medianoche del 31 de diciembre de 2026, hora de Cuba.</p>' +
-          '<p class="kicker" style="margin-top:18px">Se abren en</p>' +
+          '<p class="cuando">La puedes abrir en</p>' +
           '<div class="cuenta" id="cuenta"></div>' +
           '<div class="sobres">' +
           orden.map(function (s) {
-            var abierta = ya || s.abierta;
-            return '<a class="sobre ' + (abierta ? "abierto" : "") + '" href="#/carta/' + esc(s.id) + '"><span>' +
-              esc(s.destinatario) + '</span><small>' + (abierta ? "Ábrela" : "Cerrada") + "</small></a>";
+            return htmlSobre(s, ya || s.abierta, true);
           }).join("") +
           '</div><p class="ayuda-enlace"><a href="#/ayuda">¿Cómo funciona?</a></p></section>';
+        engancharSobres($app);
         var el = document.getElementById("cuenta");
         if (ya) {
           el.innerHTML = '<p class="sub">Ya se pueden abrir</p>';
@@ -251,14 +305,14 @@
   function pantallaEspera(m, id) {
     $nav.hidden = true;
     $app.innerHTML =
-      '<section class="pantalla pantalla-sobre">' +
-      '<div class="sobre-ilustracion grande"><span class="sello">P</span></div>' +
+      '<section class="pantalla pantalla-espera">' +
       '<p class="kicker">con amor</p>' +
-      '<h2>Esta carta es para ti</h2>' +
-      '<p class="sub" style="font-style:italic;color:var(--oro,#d4a574)">Para ' + esc(m.destinatario) + '</p>' +
-      '<p class="kicker" style="margin-top:22px">La puedes abrir en</p>' +
+      '<h2 class="titulo-espera">Esta carta es para ti</h2>' +
+      '<p class="de-amor">con amor de Pedro</p>' +
+      '<p class="para-quien">Para ' + esc(m.destinatario || "ti") + "</p>" +
+      '<p class="cuando">La puedes abrir en</p>' +
       '<div class="cuenta" id="cuenta"></div>' +
-      '<p class="sub">31 de diciembre de 2026, a las 12 de la noche, hora de Cuba</p>' +
+      '<p class="abre">31 de diciembre de 2026, a las 12 de la noche, hora de Cuba</p>' +
       '</section>';
     limpiar = cuenta(document.getElementById("cuenta"), m.abre_en, function () { route(); });
   }
@@ -267,9 +321,12 @@
   function pedirLlave(id, m) {
     $nav.hidden = true;
     $app.innerHTML =
-      '<section class="pantalla pantalla-sobre">' +
-      '<div class="sobre-fondo" aria-hidden="true"><div class="sobre-ilustracion"><span class="sello">P</span></div></div>' +
-      '<div class="tarjeta-palabra"><form id="f" autocomplete="off">' +
+      '<section class="pantalla escena-llave">' +
+      '<p class="kicker">con amor</p><h1>Para ti</h1>' +
+      '<div class="sobres sobres-fondo-vivo" id="fondo-sobres">' +
+      htmlSobre({ destinatario: m.destinatario, id: id }, true, false) +
+      "</div></section>" +
+      '<div class="puerta"><div class="tarjeta-palabra"><form id="f" autocomplete="off">' +
       '<p class="kicker-crema">la palabra</p>' +
       '<h2 class="titulo-crema">Escribe la palabra</h2>' +
       '<p class="pista-crema">Sin esa palabra, esta carta no se abre.</p>' +
@@ -277,7 +334,15 @@
       '<input name="llave" class="input-palabra" required maxlength="80" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="" aria-label="Palabra">' +
       '<p class="fallo" id="err" hidden>Esa palabra no abre esta carta.</p>' +
       '<button type="submit" class="btn-abrir-crema" id="abrir">Abrir</button>' +
-      '</form></div></section>';
+      "</form></div></div>";
+    if (sesion()) {
+      api("/api/sobres").then(function (sobres) {
+        var fondo = document.getElementById("fondo-sobres");
+        if (!fondo || !sobres || !sobres.length) return;
+        var orden = sobres.slice().sort(function () { return Math.random() - 0.5; });
+        fondo.innerHTML = orden.map(function (s) { return htmlSobre(s, !!s.abierta, false); }).join("");
+      }).catch(function () {});
+    }
     var f = document.getElementById("f");
     var err = document.getElementById("err");
     var boton = document.getElementById("abrir");
@@ -321,9 +386,11 @@
           '<p class="kicker-carta">una carta</p>' +
           '<h1 class="titulo-carta">' + esc(datos.titulo) + "</h1>" +
           (fechaTxt ? '<p class="fecha-carta">' + esc(fechaTxt) + "</p>" : "") +
+          '<div class="regla-carta"></div>' +
           (fotos.length ? '<div class="fotos-carta">' + fotos.map(function (src) { return '<img alt="" src="' + esc(src) + '">'; }).join("") + "</div>" : "") +
           '<div class="cuerpo-carta">' + datos.parrafos.map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("") + "</div>" +
           '<p class="firma-carta">Te quiero</p>' +
+          '<p class="corazon-final" aria-hidden="true">♥</p>' +
           '<div class="acciones acciones-carta">' +
           (m.whatsapp ? '<a class="btn" target="_blank" rel="noopener" href="https://wa.me/' + esc(m.whatsapp) + '?text=' + encodeURIComponent("Leí tu carta") + '">Responder por WhatsApp</a>' : "") +
           '<button class="btn sec" id="brindis" type="button">Brindar · Feliz 2027</button>' +
@@ -700,5 +767,6 @@
   if (btnReporte) btnReporte.addEventListener("click", abrirReporte);
 
   window.addEventListener("hashchange", route);
+  asegurarCielo();
   route();
 })();
