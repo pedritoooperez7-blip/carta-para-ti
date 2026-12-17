@@ -235,11 +235,14 @@
     return new Promise(function (resolve, reject) {
       var img = new Image();
       img.onload = function () {
-        var max = 1280, s = Math.min(1, max / Math.max(img.width, img.height));
+        var max = 900, s = Math.min(1, max / Math.max(img.width, img.height));
         var c = document.createElement("canvas");
         c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
         c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-        resolve(c.toDataURL("image/jpeg", 0.82));
+        var data = c.toDataURL("image/jpeg", 0.6);
+        if (data.length > 150000) data = c.toDataURL("image/jpeg", 0.5);
+        if (data.length > 150000) data = c.toDataURL("image/jpeg", 0.4);
+        resolve(data);
       };
       img.onerror = reject;
       img.src = URL.createObjectURL(file);
