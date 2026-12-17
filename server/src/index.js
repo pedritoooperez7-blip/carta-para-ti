@@ -92,15 +92,18 @@ app.get("/api/sobres", auth, wrap(async (req, res) => {
 app.get("/api/cartas/:id", wrap(async (req, res) => {
   if (!ID_VALIDO.test(req.params.id)) return res.status(404).json({ error: "no_existe" });
   const { rows } = await pool.query(
-    `select c.id, c.destinatario, c.abre_en, c.sobre, c.whatsapp,
+    `select c.id, c.destinatario, c.abre_en, c.sobre, c.whatsapp, u.usuario,
             (select count(*)::int from fotos f where f.carta_id = c.id) as fotos
-     from cartas c where c.id = $1`,
+     from cartas c
+     join usuarios u on u.id = c.usuario_id
+     where c.id = $1`,
     [req.params.id]
   );
   if (!rows[0]) return res.status(404).json({ error: "no_existe" });
   const c = rows[0];
   const abierta = Date.now() >= new Date(c.abre_en).getTime();
-  const base = { id: c.id, destinatario: c.destinatario, abre_en: c.abre_en, abierta };
+  const inicial = Array.from(String(c.usuario || "").trim())[0] || "";
+  const base = { id: c.id, destinatario: c.destinatario, abre_en: c.abre_en, abierta, inicial: inicial.toLocaleUpperCase("es") };
   // El contenido solo sale cuando el servidor decide que la carta ya se puede abrir.
   if (!abierta) return res.json(base);
   res.json({ ...base, sobre: c.sobre, fotos: c.fotos, whatsapp: c.whatsapp || null });

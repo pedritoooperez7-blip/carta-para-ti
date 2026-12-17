@@ -104,9 +104,17 @@
     }).join("");
   }
 
+  function inicialDe(nombre) {
+    var t = String(nombre || "").trim();
+    if (!t) return "";
+    var c = Array.from(t)[0] || "";
+    return c ? c.toLocaleUpperCase("es") : "";
+  }
+
   function htmlSobre(s, abierta, enlace) {
     var nombre = esc(s && s.destinatario ? s.destinatario : "Para ti");
     var id = s && s.id ? esc(s.id) : "";
+    var inicial = esc(inicialDe(s && s.inicial) || inicialDe(localStorage.getItem(USUARIO)) || "·");
     var tag = enlace && id ? "a" : "div";
     var attrs = enlace && id
       ? ' href="#/carta/' + id + '" aria-label="Abrir la carta para ' + nombre + '"'
@@ -116,7 +124,7 @@
       '<span class="hoja"><span>Para ti</span></span>' +
       '<span class="frente"></span>' +
       '<span class="solapa"></span>' +
-      '<span class="sello">P</span>' +
+      '<span class="sello">' + inicial + "</span>" +
       '<span class="nombre">' + nombre + "</span>" +
       '<small class="estado">' + (abierta ? "Ábrela" : "Cerrada") + "</small>" +
       "</" + tag + ">";
@@ -324,7 +332,7 @@
       '<section class="pantalla escena-llave">' +
       '<p class="kicker">con amor</p><h1>Para ti</h1>' +
       '<div class="sobres sobres-fondo-vivo" id="fondo-sobres">' +
-      htmlSobre({ destinatario: m.destinatario, id: id }, true, false) +
+      htmlSobre({ destinatario: m.destinatario, id: id, inicial: m.inicial }, true, false) +
       "</div></section>" +
       '<div class="puerta"><div class="tarjeta-palabra"><form id="f" autocomplete="off">' +
       '<p class="kicker-crema">la palabra</p>' +
