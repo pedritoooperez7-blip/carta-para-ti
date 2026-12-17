@@ -1,7 +1,7 @@
 var railwayURL = "https://carta-para-ti-production.up.railway.app";
-var githubPages = window.location.hostname === "pedritoooperez7-blip.github.io";
+var sameOriginAPI = window.location.hostname === new URL(railwayURL).hostname;
 
 window.CONFIG = {
-  API_URL: githubPages ? railwayURL : "",
-  SITE_URL: githubPages ? railwayURL : ""
+  API_URL: sameOriginAPI ? "" : railwayURL,
+  SITE_URL: railwayURL
 };
