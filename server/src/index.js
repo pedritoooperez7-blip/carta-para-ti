@@ -333,7 +333,14 @@ app.delete("/api/cartas/:id", auth, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-app.use(express.static(fileURLToPath(new URL("../../docs/", import.meta.url))));
+app.use(express.static(fileURLToPath(new URL("../../docs/", import.meta.url)), {
+  maxAge: "5m",
+  setHeaders(res, filePath) {
+    res.setHeader("Cache-Control", filePath.endsWith("/index.html")
+      ? "no-cache"
+      : "public, max-age=300");
+  }
+}));
 
 // ---------- Errores ----------
 
