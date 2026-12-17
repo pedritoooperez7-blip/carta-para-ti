@@ -13,7 +13,7 @@
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+      return { "&": "&", "<": "<", ">": ">", '"': """, "'": "&#39;" }[c];
     });
   }
   function ahora() { return Date.now() + offset; }
@@ -118,9 +118,9 @@
         '<section class="pantalla">' +
         '<h1>Crea una cuenta para enviar tus cartas</h1>' +
         '<div class="acciones">' +
-        '<a class="btn" href="#/entrar">Entrar</a>' +
-        '<a class="btn sec" href="#/registro">Crear una cuenta</a>' +
+        '<a class="btn" href="#/registro">Crear una cuenta</a>' +
         '</div>' +
+        '<p class="pista"><a href="#/entrar">Iniciar sesión con una cuenta existente</a></p>' +
         '<p class="pista">¿Te enviaron una carta? No necesitas cuenta: abre el enlace que te dieron.</p>' +
         '</section>';
       return Promise.resolve();
