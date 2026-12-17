@@ -1,0 +1,53 @@
+:root { --fondo:#14080e; --panel:#1f0d17; --texto:#f6e9ef; --suave:#b89aa8; --acento:#e0789f; --borde:#3a1d2c; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin:0; height:100%; background:var(--fondo); color:var(--texto); font-family: Georgia, "Cormorant Garamond", serif; }
+body { padding: env(safe-area-inset-top,0) 0 calc(72px + env(safe-area-inset-bottom,0)); }
+a { color: var(--acento); }
+button, .btn { font: inherit; background: var(--acento); color:#14080e; border:0; border-radius:12px; padding:12px 18px; cursor:pointer; text-decoration:none; display:inline-block; }
+button.sec { background: transparent; color: var(--acento); border:1px solid var(--borde); }
+button:disabled { opacity:.6; cursor:default; }
+input, textarea { font: inherit; width:100%; background:var(--panel); color:var(--texto); border:1px solid var(--borde); border-radius:10px; padding:12px; }
+label { display:block; margin:14px 0; color:var(--suave); font-size:.95rem; }
+label input, label textarea { margin-top:6px; }
+.chk { display:flex; gap:8px; align-items:center; }
+.chk input { width:auto; }
+.fila { display:flex; gap:8px; }
+.fila input { flex:1; }
+.app { max-width: 640px; margin: 0 auto; padding: 24px 18px 40px; min-height: 100%; }
+.kicker { text-transform: uppercase; letter-spacing:.2em; font-size:.75rem; color:var(--acento); margin:0 0 6px; }
+h1 { font-weight:500; font-size: 2rem; margin: 0 0 10px; }
+h2 { font-weight:500; }
+.sub, .pista { color: var(--suave); line-height:1.5; }
+.pantalla { animation: entra .35s ease; }
+@keyframes entra { from { opacity:0; transform: translateY(8px);} to { opacity:1; transform:none; } }
+.cuenta { display:grid; grid-template-columns: repeat(4,1fr); gap:8px; margin:20px 0; text-align:center; }
+.cuenta b { display:block; font-size:1.7rem; font-weight:500; }
+.cuenta span { font-size:.75rem; color:var(--suave); }
+.sobres { display:grid; gap:12px; margin-top:18px; }
+.sobre { display:flex; justify-content:space-between; align-items:center; background:var(--panel); border:1px solid var(--borde); border-radius:16px; padding:18px; text-decoration:none; color:var(--texto); }
+.sobre.abierto { border-color: var(--acento); }
+.sobre small { color:var(--suave); }
+.carta { background:var(--panel); border:1px solid var(--borde); border-radius:18px; padding:26px 22px; }
+.carta p.para span { display:block; margin: 0 0 14px; line-height:1.7; }
+.carta img { max-width:100%; border-radius:12px; margin: 10px 0; display:block; }
+.acciones { display:flex; flex-wrap:wrap; gap:10px; margin-top:18px; }
+.puerta { background:var(--panel); border:1px solid var(--borde); border-radius:18px; padding:22px; }
+.fallo { color:#ff8fa3; }
+.nav { position: fixed; bottom:0; left:0; right:0; display:flex; justify-content:space-around; background:var(--panel); border-top:1px solid var(--borde); padding: 10px 6px calc(10px + env(safe-area-inset-bottom,0)); z-index:5; }
+.nav a { color:var(--suave); text-decoration:none; font-size:.85rem; padding:6px 10px; border-radius:10px; }
+.nav a.on { color:var(--texto); background:var(--borde); }
+.musica { position: fixed; right:14px; top: calc(14px + env(safe-area-inset-top,0)); width:42px; height:42px; border-radius:50%; padding:0; background:var(--panel); color:var(--acento); border:1px solid var(--borde); z-index:6; }
+.brindis { position: fixed; inset:0; display:flex; align-items:center; justify-content:center; background: rgba(20,8,14,.92); z-index:10; font-size:2.4rem; text-align:center; }
+.lista { list-style:none; padding:0; margin:14px 0; display:grid; gap:10px; }
+.lista li { background:var(--panel); border:1px solid var(--borde); border-radius:12px; padding:14px; }
+.lista small { color:var(--suave); display:block; margin-top:4px; }
+.aviso { background:var(--panel); border:1px solid var(--acento); border-radius:12px; padding:12px; margin-top:12px; word-break: break-all; }
+
+.ayuda-item { background:var(--panel); border:1px solid var(--borde); border-radius:12px; margin:10px 0; padding:0 16px; }
+.ayuda-item summary { cursor:pointer; padding:14px 0; font-size:1.05rem; color:var(--texto); list-style:none; }
+.ayuda-item summary::-webkit-details-marker { display:none; }
+.ayuda-item summary::after { content:"+"; float:right; color:var(--acento); }
+.ayuda-item[open] summary::after { content:"−"; }
+.ayuda-cuerpo { color:var(--suave); line-height:1.6; padding-bottom:14px; }
+.ayuda-cuerpo p { margin:8px 0; }
+.ayuda-enlace { text-align:center; margin-top:22px; }
