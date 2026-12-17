@@ -1,1 +1,530 @@
-PLACEHOLDER_WILL_REPLACE
+(function () {
+  "use strict";
+
+  var CFG = window.CONFIG || {};
+  var API = (CFG.API_URL || "").replace(/\/$/, "");
+  var TOKEN = "carta-sesion";
+  var USUARIO = "carta-usuario";
+  var MIS_LLAVES = "carta-mis-llaves";
+  var $app = document.getElementById("app");
+  var $nav = document.getElementById("nav");
+  var offset = 0;          // diferencia entre el reloj del servidor y el del teléfono
+  var limpiar = null;      // para parar temporizadores al cambiar de pantalla
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&", "<": "<", ">": ">", '"': """, "'": "&#39;" }[c];
+    });
+  }
+  function ahora() { return Date.now() + offset; }
+  function sesion() { return localStorage.getItem(TOKEN); }
+
+  function api(path, opts) {
+    opts = opts || {};
+    var headers = { "Content-Type": "application/json" };
+    if (sesion()) headers.Authorization = "Bearer " + sesion();
+    return fetch(API + path, {
+      method: opts.method || "GET",
+      headers: headers,
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      cache: "no-store"
+    }).then(function (r) {
+      return r.json().catch(function () { return null; }).then(function (data) {
+        if (!r.ok) {
+          if (r.status === 401) {
+            localStorage.removeItem(TOKEN);
+            localStorage.removeItem(USUARIO);
+          }
+          var e = new Error((data && data.error) || "red");
+          e.status = r.status;
+          throw e;
+        }
+        return data;
+      });
+    });
+  }
+
+  function sincronizarReloj() {
+    var antes = Date.now();
+    return api("/api/hora").then(function (h) {
+      var medio = (antes + Date.now()) / 2;
+      offset = Date.parse(h.ahora) - medio;
+      return h;
+    });
+  }
+
+  function cuenta(el, fecha, alLlegar) {
+    var f = new Date(fecha).getTime();
+    var h = null;
+    function pintar(ms) {
+      var s = Math.floor(ms / 1000);
+      var dias = Math.floor(s / 86400), hrs = Math.floor(s % 86400 / 3600),
+          min = Math.floor(s % 3600 / 60), seg = s % 60;
+      el.innerHTML = [[dias, "días"], [hrs, "horas"], [min, "minutos"], [seg, "segundos"]]
+        .map(function (p) { return "<div><b>" + String(p[0]).padStart(2, "0") + "</b><span>" + p[1] + "</span></div>"; })
+        .join("");
+    }
+    function tick() {
+      var d = f - ahora();
+      if (d <= 0) {
+        clearInterval(h);
+        el.innerHTML = '<p class="sub">Ya se pueden abrir</p>';
+        if (alLlegar) alLlegar();
+        return;
+      }
+      pintar(d);
+    }
+    // Si ya pasó al pintar, no arranques un temporizador ni recargues.
+    if (f <= ahora()) {
+      el.innerHTML = '<p class="sub">Ya se pueden abrir</p>';
+      return function () {};
+    }
+    h = setInterval(tick, 1000);
+    tick();
+    return function () { clearInterval(h); };
+  }
+
+  function errorHTML(e) {
+    var msg = e && e.message === "Failed to fetch" ? "No hay conexión con el servidor. Revisa tu internet." : (e && e.message) || "Algo salió mal.";
+    return '<section class="pantalla"><h1>Vaya</h1><p class="sub">' + esc(msg) + '</p><div class="acciones"><a class="btn" href="#/">Volver</a></div></section>';
+  }
+
+  function renderNav() {
+    var logueado = !!sesion();
+    var items = logueado
+      ? [["/", "Sobres"], ["/escribir", "Escribir"], ["/mis-cartas", "Mis cartas"], ["/ajustes", "Ajustes"]]
+      : [["/", "Sobres"], ["/entrar", "Entrar"], ["/registro", "Registro"]];
+    var actual = ruta();
+    $nav.hidden = false;
+    $nav.innerHTML = items.map(function (it) {
+      return '<a href="#' + it[0] + '" class="' + ("/" + actual.split("/")[1] === it[0] || (actual === "/" && it[0] === "/") ? "on" : "") + '">' + it[1] + "</a>";
+    }).join("");
+  }
+
+  function ruta() {
+    var p = location.hash.replace(/^#/, "");
+    return p || "/";
+  }
+
+  function protegida(fn) {
+    return function () {
+      if (!sesion()) { location.hash = "#/entrar"; return Promise.resolve(); }
+      return fn.apply(null, arguments);
+    };
+  }
+
+  // ---------- Pantallas ----------
+
+  function vistaInicio() {
+    if (!sesion()) {
+      $app.innerHTML =
+        '<section class="pantalla">' +
+        '<h1>Crea una cuenta para enviar tus cartas</h1>' +
+        '<div class="acciones">' +
+        '<a class="btn" href="#/entrar">Entrar</a>' +
+        '<a class="btn sec" href="#/registro">Crear una cuenta</a>' +
+        '</div>' +
+        '<p class="pista">¿Te enviaron una carta? No necesitas cuenta: abre el enlace que te dieron.</p>' +
+        '</section>';
+      return Promise.resolve();
+    }
+    return sincronizarReloj().then(function (h) {
+      return api("/api/sobres").then(function (sobres) {
+        if (!sobres.length) {
+          $app.innerHTML =
+            '<section class="pantalla">' +
+            '<p class="kicker">con amor</p><h1>Para ti</h1>' +
+            '<p class="sub">Todavía no tienes sobres.</p>' +
+            '<div class="acciones"><a class="btn" href="#/escribir">Crear tu primer sobre</a></div>' +
+            '<p class="ayuda-enlace"><a href="#/ayuda">¿Cómo funciona?</a></p></section>';
+          return;
+        }
+        var ya = new Date(h.abre_en).getTime() <= ahora();
+        var orden = sobres.slice().sort(function () { return Math.random() - 0.5; });
+        $app.innerHTML =
+          '<section class="pantalla">' +
+          '<p class="kicker">con amor</p><h1>Para ti</h1>' +
+          '<p class="sub">Estos sobres se abren a medianoche del 31 de diciembre de 2026, hora de Cuba.</p>' +
+          '<div class="cuenta" id="cuenta"></div>' +
+          '<div class="sobres">' +
+          orden.map(function (s) {
+            var abierta = ya || s.abierta;
+            return '<a class="sobre ' + (abierta ? "abierto" : "") + '" href="#/carta/' + esc(s.id) + '"><span>' +
+              esc(s.destinatario) + '</span><small>' + (abierta ? "Ábrela" : "Cerrada") + "</small></a>";
+          }).join("") +
+          '</div><p class="ayuda-enlace"><a href="#/ayuda">¿Cómo funciona?</a></p></section>';
+        var el = document.getElementById("cuenta");
+        if (ya) {
+          el.innerHTML = '<p class="sub">Ya se pueden abrir</p>';
+          return;
+        }
+        limpiar = cuenta(el, h.abre_en, function () {
+          var nodos = $app.querySelectorAll(".sobre");
+          for (var i = 0; i < nodos.length; i++) {
+            nodos[i].classList.add("abierto");
+            var small = nodos[i].querySelector("small");
+            if (small) small.textContent = "Ábrela";
+          }
+        });
+      }).catch(function (e) {
+        if (e.status === 401) {
+          location.hash = "#/entrar";
+          return;
+        }
+        throw e;
+      });
+    });
+  }
+
+  function vistaEntrar() {
+    $app.innerHTML =
+      '<section class="pantalla"><p class="kicker">cuenta</p><h1>Entrar</h1>' +
+      '<form id="f" class="form"><label>Usuario<input name="usuario" autocomplete="username" required maxlength="60"></label>' +
+      '<label>Contraseña<input name="clave" type="password" autocomplete="current-password" required maxlength="200"></label>' +
+      '<p class="fallo" id="err" hidden></p><button type="submit">Entrar</button></form>' +
+      '<p class="ayuda-enlace"><a href="#/registro">Crear una cuenta</a></p></section>';
+    document.getElementById("f").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var f = e.target, err = document.getElementById("err");
+      err.hidden = true;
+      api("/api/login", { method: "POST", body: { usuario: f.usuario.value, clave: f.clave.value } })
+        .then(function (r) {
+          localStorage.setItem(TOKEN, r.token);
+          localStorage.setItem(USUARIO, r.usuario);
+          location.hash = "#/escribir";
+        })
+        .catch(function (x) {
+          err.textContent = x.status === 429 ? "Demasiados intentos. Espera unos minutos." : "Usuario o contraseña incorrectos.";
+          err.hidden = false;
+        });
+    });
+  }
+
+  function vistaRegistro() {
+    $app.innerHTML =
+      '<section class="pantalla"><p class="kicker">cuenta</p><h1>Crear cuenta</h1>' +
+      '<p class="aviso">Si pierdes el teléfono o borras los datos del navegador, tus cartas cifradas no se pueden recuperar.</p>' +
+      '<form id="f" class="form"><label>Usuario<input name="usuario" autocomplete="username" required maxlength="60"></label>' +
+      '<label>Contraseña (mínimo 8)<input name="clave" type="password" autocomplete="new-password" required minlength="8" maxlength="200"></label>' +
+      '<p class="fallo" id="err" hidden></p><button type="submit">Crear cuenta</button></form>' +
+      '<p class="ayuda-enlace"><a href="#/entrar">Ya tengo cuenta</a></p></section>';
+    document.getElementById("f").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var f = e.target, err = document.getElementById("err");
+      err.hidden = true;
+      api("/api/registro", { method: "POST", body: { usuario: f.usuario.value, clave: f.clave.value } })
+        .then(function (r) {
+          localStorage.setItem(TOKEN, r.token);
+          localStorage.setItem(USUARIO, r.usuario);
+          location.hash = "#/";
+        })
+        .catch(function (x) {
+          if (x.status === 429) err.textContent = "Demasiados intentos. Espera unos minutos.";
+          else if (x.message === "corta") err.textContent = "La contraseña debe tener al menos 8 caracteres.";
+          else if (x.message === "usuario") err.textContent = "Elige un usuario de hasta 60 caracteres.";
+          else err.textContent = "No se pudo crear la cuenta.";
+          err.hidden = false;
+        });
+    });
+  }
+
+  function vistaCarta(id) {
+    return api("/api/cartas/" + encodeURIComponent(id)).then(function (m) {
+      if (!m.abierta) return pantallaEspera(m, id);
+      var llave = sessionStorage.getItem("llave-" + id);
+      if (llave) {
+        return mostrarCarta(id, m, llave).catch(function () {
+          sessionStorage.removeItem("llave-" + id);
+          return pedirLlave(id, m);
+        });
+      }
+      return pedirLlave(id, m);
+    }, function (e) {
+      if (e.status === 404) throw new Error("Esta carta no existe o el enlace está mal.");
+      throw e;
+    });
+  }
+
+  function pantallaEspera(m, id) {
+    $app.innerHTML =
+      '<section class="pantalla"><p class="kicker">con amor</p><h2>Esta carta es para ti</h2>' +
+      '<p class="sub">La puedes abrir en</p><div class="cuenta" id="cuenta"></div>' +
+      '<p class="sub">31 de diciembre de 2026, a las 12 de la noche, hora de Cuba.</p></section>';
+    limpiar = cuenta(document.getElementById("cuenta"), m.abre_en, function () { route(); });
+  }
+
+  var fallidos = 0;
+  function pedirLlave(id, m) {
+    $app.innerHTML =
+      '<section class="pantalla"><div class="puerta"><form id="f" autocomplete="off">' +
+      '<p class="kicker">la llave</p><h2>Escribe la llave</h2>' +
+      '<p class="pista">Para ' + esc(m.destinatario) + '. Solo se abre con la llave que te dieron.</p>' +
+      '<label>Llave<input name="llave" required maxlength="80" autocapitalize="none" autocorrect="off" spellcheck="false"></label>' +
+      '<p class="fallo" id="err" hidden>Esa llave no abre esta carta.</p>' +
+      '<button type="submit" id="abrir">Abrir</button></form></div></section>';
+    var f = document.getElementById("f");
+    var err = document.getElementById("err");
+    var boton = document.getElementById("abrir");
+    f.llave.focus();
+    f.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var llave = Caja.normalizarLlave(f.llave.value);
+      err.hidden = true;
+      if (llave.length < 8) { err.hidden = false; return; }
+      boton.disabled = true;
+      boton.textContent = "Abriendo…";
+      var pausa = Math.min(fallidos, 6) * 500;
+      setTimeout(function () {
+        mostrarCarta(id, m, llave).then(function () {
+          fallidos = 0;
+        }).catch(function () {
+          fallidos++;
+          boton.disabled = false;
+          boton.textContent = "Abrir";
+          err.hidden = false;
+          f.llave.select();
+        });
+      }, pausa);
+    });
+  }
+
+  function mostrarCarta(id, m, llave) {
+    return Caja.descifrarTexto(llave, m.sobre).then(function (texto) {
+      var datos = JSON.parse(texto);
+      if (!datos || typeof datos.titulo !== "string" || !Array.isArray(datos.parrafos)) throw new Error("carta");
+      var fotosPromesas = [];
+      for (var n = 0; n < (m.fotos || 0); n++) {
+        fotosPromesas.push(api("/api/cartas/" + encodeURIComponent(id) + "/fotos/" + n)
+          .then(function (p) { return Caja.descifrarTexto(llave, p); }));
+      }
+      return Promise.all(fotosPromesas).then(function (fotos) {
+        sessionStorage.setItem("llave-" + id, llave);
+        $app.innerHTML =
+          '<article class="carta carta-ref pantalla"><p class="kicker">una carta</p><h1>' + esc(datos.titulo) + "</h1>" +
+          '<p class="para">' + datos.parrafos.map(function (p) { return "<span>" + esc(p) + "</span>"; }).join("") + "</p>" +
+          (fotos.length ? '<div class="fotos">' + fotos.map(function (src) { return '<img alt="Foto de la carta" src="' + esc(src) + '">'; }).join("") + "</div>" : "") +
+          '<div class="acciones"><button class="sec" id="brindis" type="button">Brindar · Feliz 2027</button>' +
+          (m.whatsapp ? '<a class="btn" target="_blank" rel="noopener" href="https://wa.me/' + esc(m.whatsapp) + '?text=' +
+            encodeURIComponent("Leí tu carta") + '">Responder por WhatsApp</a>' : "") +
+          '<a class="btn sec" href="#/">Volver</a></div></article>';
+        document.getElementById("brindis").addEventListener("click", function () {
+          var v = document.createElement("div");
+          v.className = "brindis";
+          v.textContent = "Feliz 2027 🥂";
+          v.addEventListener("click", function () { v.remove(); });
+          document.body.appendChild(v);
+        });
+      });
+    });
+  }
+
+  function resizeImagen(file) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image();
+      img.onload = function () {
+        var max = 900, s = Math.min(1, max / Math.max(img.width, img.height));
+        var c = document.createElement("canvas");
+        c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        var data = c.toDataURL("image/jpeg", 0.6);
+        if (data.length > 150000) data = c.toDataURL("image/jpeg", 0.5);
+        if (data.length > 150000) data = c.toDataURL("image/jpeg", 0.4);
+        resolve(data);
+      };
+      img.onerror = reject;
+      img.src = URL.createObjectURL(file);
+    });
+  }
+
+  // Convierte "YYYY-MM-DDTHH:MM" (hora de Cuba) a ISO UTC, calculando el desfase con Intl.
+  function cubaAISO(valor) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(valor || "");
+    if (!m) return null;
+    var objetivo = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+    var fmt = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Havana", hourCycle: "h23", year: "numeric", month: "2-digit",
+      day: "2-digit", hour: "2-digit", minute: "2-digit"
+    });
+    var t = objetivo;
+    for (var i = 0; i < 3; i++) {
+      var map = {};
+      fmt.formatToParts(new Date(t)).forEach(function (p) { map[p.type] = p.value; });
+      var visto = Date.UTC(+map.year, +map.month - 1, +map.day, +map.hour, +map.minute);
+      var delta = objetivo - visto;
+      if (delta === 0) break;
+      t += delta;
+    }
+    return new Date(t).toISOString();
+  }
+
+  function textoCuba(iso) {
+    try {
+      return new Date(iso).toLocaleString("es", { timeZone: "America/Havana", dateStyle: "full", timeStyle: "short" }) + " (hora de Cuba)";
+    } catch (e) { return iso; }
+  }
+
+  function copiarTexto(texto, aviso) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(texto).then(function () { aviso.textContent = "Copiado"; })
+        .catch(function () { aviso.textContent = "Cópialo a mano: " + texto; });
+    }
+    aviso.textContent = "Cópialo a mano: " + texto;
+    return Promise.resolve();
+  }
+
+  // Llamar siempre directamente desde el clic (requisito de iOS).
+  function compartir(datos, copia, aviso) {
+    if (navigator.share) {
+      navigator.share(datos).then(function () { aviso.hidden = true; })
+        .catch(function () { copiarTexto(copia, aviso); });
+      aviso.hidden = false;
+      return;
+    }
+    aviso.hidden = false;
+    copiarTexto(copia, aviso);
+  }
+
+  function vistaEscribir() {
+    $app.innerHTML =
+      '<section class="pantalla"><p class="kicker">nueva</p><h1>Escribir una carta</h1>' +
+      '<form id="f" class="form">' +
+      '<label>Para<input name="destinatario" maxlength="60" required></label>' +
+      '<label>Tu carta<textarea name="texto" maxlength="1500" rows="10" required></textarea></label>' +
+      '<label>Fotos (hasta 4)<input name="fotos" type="file" accept="image/*" multiple></label>' +
+      '<label>Tu WhatsApp para las respuestas (opcional)<input name="whatsapp" inputmode="tel" maxlength="20" placeholder="53 + número"></label>' +
+      '<label>Llave<div class="fila"><input name="llave" minlength="8" maxlength="80" required>' +
+      '<button type="button" class="sec" id="gen">Generar</button></div></label>' +
+      '<p class="pista">La llave no se guarda en el servidor. Mándasela tú a la persona por separado.</p>' +
+      '<label>Abrir el (hora de Cuba)<input type="datetime-local" name="abrir"></label>' +
+      '<div class="fila"><button type="button" class="sec" id="defecto">Medianoche 31 dic 2026</button></div>' +
+      '<p class="fallo" id="err" hidden></p><button type="submit">Cifrar y guardar</button></form></section>';
+    document.getElementById("gen").addEventListener("click", function () {
+      document.querySelector('[name=llave]').value = Caja.generarLlave();
+    });
+    document.getElementById("defecto").addEventListener("click", function () {
+      // 31 dic 2026 00:00 hora Cuba
+      document.querySelector('[name=abrir]').value = "2026-12-31T00:00";
+    });
+    document.getElementById("f").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var f = e.target, err = document.getElementById("err");
+      err.hidden = true;
+      var llave = Caja.normalizarLlave(f.llave.value);
+      if (llave.length < 8) { err.textContent = "La llave debe tener al menos 8 caracteres."; err.hidden = false; return; }
+      var abrir = cubaAISO(f.abrir.value) || new Date("2026-12-31T05:00:00.000Z").toISOString();
+      var archivos = Array.prototype.slice.call(f.fotos.files || []).slice(0, 4);
+      var texto = f.texto.value.trim();
+      if (!texto) { err.textContent = "Escribe algo."; err.hidden = false; return; }
+      var parrafos = texto.split(/\n+/).map(function (p) { return p.trim(); }).filter(Boolean);
+      var datos = { titulo: "Para " + f.destinatario.value.trim(), parrafos: parrafos };
+      var boton = f.querySelector('[type=submit]');
+      boton.disabled = true; boton.textContent = "Cifrando…";
+      Promise.all(archivos.map(resizeImagen)).then(function (fotos) {
+        return Caja.cifrarTexto(llave, JSON.stringify(datos)).then(function (sobre) {
+          return Promise.all(fotos.map(function (src) { return Caja.cifrarTexto(llave, src); })).then(function (fotosCifradas) {
+            return api("/api/cartas", {
+              method: "POST",
+              body: {
+                destinatario: f.destinatario.value.trim(),
+                sobre: sobre,
+                fotos: fotosCifradas,
+                whatsapp: (f.whatsapp.value || "").replace(/\D/g, "").slice(0, 20) || null,
+                abre_en: abrir
+              }
+            }).then(function (r) {
+              // Guardar llave localmente para el autor
+              try {
+                var mis = JSON.parse(localStorage.getItem(MIS_LLAVES) || "{}");
+                mis[r.id] = llave;
+                localStorage.setItem(MIS_LLAVES, JSON.stringify(mis));
+              } catch (x) {}
+              location.hash = "#/carta/" + r.id;
+            });
+          });
+        });
+      }).catch(function (x) {
+        boton.disabled = false; boton.textContent = "Cifrar y guardar";
+        err.textContent = (x && x.message) || "No se pudo guardar.";
+        err.hidden = false;
+      });
+    });
+  }
+
+  function vistaMisCartas() {
+    return api("/api/mis-cartas").then(function (lista) {
+      if (!lista.length) {
+        $app.innerHTML =
+          '<section class="pantalla"><p class="kicker">tuyas</p><h1>Mis cartas</h1>' +
+          '<p class="sub">Todavía no has escrito ninguna.</p>' +
+          '<div class="acciones"><a class="btn" href="#/escribir">Escribir una</a></div></section>';
+        return;
+      }
+      $app.innerHTML =
+        '<section class="pantalla"><p class="kicker">tuyas</p><h1>Mis cartas</h1>' +
+        '<div class="lista">' +
+        lista.map(function (c) {
+          return '<a class="item" href="#/carta/' + esc(c.id) + '">' +
+            '<span>' + esc(c.destinatario) + '</span>' +
+            '<small>' + textoCuba(c.abre_en) + '</small></a>';
+        }).join("") +
+        '</div></section>';
+    });
+  }
+
+  function vistaAjustes() {
+    var u = localStorage.getItem(USUARIO) || "";
+    $app.innerHTML =
+      '<section class="pantalla"><p class="kicker">cuenta</p><h1>Ajustes</h1>' +
+      '<p class="sub">Sesión de ' + esc(u) + '</p>' +
+      '<div class="acciones">' +
+      '<button class="sec" id="salir" type="button">Cerrar sesión</button>' +
+      '</div></section>';
+    document.getElementById("salir").addEventListener("click", function () {
+      localStorage.removeItem(TOKEN);
+      localStorage.removeItem(USUARIO);
+      location.hash = "#/";
+    });
+  }
+
+  function vistaAyuda() {
+    $app.innerHTML =
+      '<section class="pantalla"><p class="kicker">ayuda</p><h1>Cómo funciona</h1>' +
+      '<p class="sub">Escribes una carta, eliges una llave secreta y la cifra el navegador. El servidor solo guarda el texto cifrado. La persona abre el enlace y escribe la misma llave para leerla.</p>' +
+      '<p class="sub">Las cartas se abren a la hora que tú elijas (por defecto medianoche del 31 de diciembre de 2026, hora de Cuba).</p>' +
+      '<div class="acciones"><a class="btn" href="#/">Volver</a></div></section>';
+  }
+
+  function route() {
+    if (limpiar) { limpiar(); limpiar = null; }
+    renderNav();
+    var r = ruta();
+    var partes = r.split("/");
+    var p = Promise.resolve();
+    if (r === "/" || r === "") p = vistaInicio();
+    else if (r === "/entrar") p = vistaEntrar();
+    else if (r === "/registro") p = vistaRegistro();
+    else if (r === "/escribir") p = protegida(vistaEscribir)();
+    else if (r === "/mis-cartas") p = protegida(vistaMisCartas)();
+    else if (r === "/ajustes") p = protegida(vistaAjustes)();
+    else if (r === "/ayuda") p = vistaAyuda();
+    else if (partes[1] === "carta" && partes[2]) p = vistaCarta(partes[2]);
+    else {
+      $app.innerHTML = errorHTML(new Error("Esta página no existe."));
+      return Promise.resolve();
+    }
+    return p.catch(function (e) {
+      $app.innerHTML = errorHTML(e);
+    });
+  }
+
+  // Música
+  var audio = document.getElementById("musica");
+  var btnMusica = document.getElementById("btn-musica");
+  btnMusica.addEventListener("click", function () {
+    if (audio.paused) { audio.play().catch(function () {}); btnMusica.textContent = "❚❚"; }
+    else { audio.pause(); btnMusica.textContent = "♪"; }
+  });
+
+  window.addEventListener("hashchange", route);
+  route();
+})();
