@@ -1,95 +1,55 @@
-# Restaurar app.js y cerrar el cambio de sobres con sesión
+# Restaurar app.js y portada sin sesión
 
-## Situación
+## Estado
 
-- `server/src/index.js` en `main` **está bien**: `GET /api/sobres` exige `Authorization: Bearer`. Sin sesión → 401.
-- `docs/js/app.js` en `main` **está incompleto/roto** (subidas truncadas). Hay que restaurarlo desde el commit bueno y luego aplicar 3 cambios mínimos del frontend.
+- `docs/js/app.js` en `main` puede estar roto (placeholder). Restaura desde el commit bueno y aplica el cambio de portada.
+- Commit con `app.js` completo conocido: `c13f8ba2ca83c76d7413bf45f3adece7514fa7ed`
+- `server/src/index.js`: `GET /api/sobres` exige sesión (no lo reviertas).
 
-No se tocó la base de datos. No hay migraciones.
-
-## Paso 1 — Restaurar el frontend completo (obligatorio)
-
-En tu máquina, en el clon del repo:
+## Un solo comando (restaurar + cambio de portada)
 
 ```bash
 git fetch origin
 git checkout main
 git pull origin main
-git checkout cbef391 -- docs/js/app.js
+
+# 1) Restaurar app.js completo
+git checkout c13f8ba2ca83c76d7413bf45f3adece7514fa7ed -- docs/js/app.js
+
+# 2) Editar docs/js/app.js: sustituye TODO el bloque if (!sesion()) de vistaInicio por esto:
+```
+
+Dentro de `function vistaInicio()`, el branch sin sesión debe quedar así (sin llamar a `/api/hora` ni `/api/sobres`):
+
+```js
+  function vistaInicio() {
+    if (!sesion()) {
+      $app.innerHTML =
+        '<section class="pantalla">' +
+        '<h1>Crea una cuenta para enviar tus cartas</h1>' +
+        '<div class="acciones">' +
+        '<a class="btn" href="#/entrar">Entrar</a>' +
+        '<a class="btn sec" href="#/registro">Crear una cuenta</a>' +
+        '</div>' +
+        '<p class="pista">¿Te enviaron una carta? No necesitas cuenta: abre el enlace que te dieron.</p>' +
+        '</section>';
+      return Promise.resolve();
+    }
+    // ... el resto (con sesión) se deja igual
+```
+
+Luego:
+
+```bash
 git add docs/js/app.js
-git commit -m "Restore full app.js from cbef391"
+git commit -m "Portada sin sesión: título, Entrar y Crear cuenta (sin cuenta atrás ni API)"
 git push origin main
 ```
 
-Commit de referencia del archivo bueno: `cbef391fc467a8c0433b7fb748174069bdf9be51`.
+Redeploy **carta-para-ti-web** en Railway.
 
-Tras el push, redeploy del servicio **carta-para-ti-web** en Railway (o espera el deploy automático).
+## Qué debe verse
 
-## Paso 2 — Cambios mínimos en el frontend (después del paso 1)
-
-Archivo: `docs/js/app.js`.
-
-### 2.1 En `api()`, al fallar la respuesta, si es 401 limpiar sesión
-
-Busca el bloque que hace `if (!r.ok)` dentro de `api` y déjalo así:
-
-```js
-if (!r.ok) {
-  if (r.status === 401) {
-    localStorage.removeItem(TOKEN);
-    localStorage.removeItem(USUARIO);
-  }
-  var e = new Error((data && data.error) || "red");
-  e.status = r.status;
-  throw e;
-}
-```
-
-### 2.2 Al inicio de `vistaInicio()`, sin sesión ir a Entrar
-
-```js
-function vistaInicio() {
-  if (!sesion()) {
-    location.hash = "#/entrar";
-    return Promise.resolve();
-  }
-  return sincronizarReloj().then(function (h) {
-    return api("/api/sobres").then(function (sobres) {
-```
-
-### 2.3 Tras el `.then` de `/api/sobres`, capturar 401
-
-Justo después del cierre del `.then` que pinta los sobres (donde se llama a `cuenta(...)`), añade:
-
-```js
-      }).catch(function (e) {
-        if (e.status === 401) {
-          location.hash = "#/entrar";
-          return;
-        }
-        throw e;
-      });
-```
-
-No toques:
-- `GET /api/cartas/:id` ni fotos
-- el enlace público `#/carta/id`
-- registro, correo, ni base de datos
-
-## Paso 3 — Despliegue
-
-1. API (`carta-para-ti`): ya puede estar con el `index.js` de `main` (sobres con sesión).
-2. Frontend (`carta-para-ti-web`): redeploy **después** de restaurar y editar `app.js`.
-
-Ventana entre API y frontend: si el API ya exige sesión y el front viejo sigue pidiendo sobres sin token, la portada fallará hasta que suba el front nuevo. Que sea corta.
-
-## Cómo probar
-
-1. Sin sesión: al abrir la web solo ves Entrar (no lista de sobres).
-2. Login con el admin: ves los 5 sobres como antes.
-3. `#/carta/pareja` (u otro id) sigue funcionando **sin** sesión.
-4. `curl` sin token a `/api/sobres` → 401.
-
-## Prompt para otra IA
-
-Copia y pega el bloque de la sección siguiente en otra conversación con acceso al repo.
+- Sin sesión en `/`: solo el título, botones Entrar / Crear una cuenta, y el texto del enlace público. Sin cuenta atrás, sin sobres, sin datos de cuenta.
+- Con sesión: igual que ahora (sobres del usuario).
+- `#/carta/id`: sin cambios (cuenta atrás solo ahí).
