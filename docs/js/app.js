@@ -10,6 +10,7 @@
   var $nav = document.getElementById("nav");
   var offset = 0;
   var limpiar = null;
+  var soyAdmin = null;
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -37,6 +38,7 @@
           if (r.status === 401) {
             localStorage.removeItem(TOKEN);
             localStorage.removeItem(USUARIO);
+            soyAdmin = false;
           }
           var e = new Error((data && data.error) || ("http_" + r.status));
           e.status = r.status;
@@ -92,13 +94,25 @@
     return '<section class="pantalla"><h1>Vaya</h1><p class="sub">' + esc(msg) + '</p><div class="acciones"><a class="btn" href="#/">Volver</a></div></section>';
   }
 
+  function asegurarAdmin() {
+    if (!sesion()) { soyAdmin = false; return Promise.resolve(false); }
+    if (soyAdmin !== null) return Promise.resolve(soyAdmin);
+    return api("/api/yo").then(function (y) {
+      soyAdmin = !!(y && y.admin);
+      if (y && y.usuario) localStorage.setItem(USUARIO, y.usuario);
+      return soyAdmin;
+    }).catch(function () { soyAdmin = false; return false; });
+  }
+
   function renderNav() {
     var logueado = !!sesion();
     var items = logueado
       ? [["/", "Sobres"], ["/escribir", "Escribir"], ["/mis-cartas", "Mis cartas"], ["/ajustes", "Ajustes"]]
       : [["/", "Sobres"], ["/entrar", "Entrar"], ["/registro", "Registro"]];
+    if (logueado && soyAdmin) items.splice(3, 0, ["/panel", "Panel"]);
     var actual = ruta();
     $nav.hidden = false;
+    $nav.classList.toggle("nav-admin", !!(logueado && soyAdmin));
     $nav.innerHTML = items.map(function (it) {
       return '<a href="#' + it[0] + '" class="' + ("/" + actual.split("/")[1] === it[0] || (actual === "/" && it[0] === "/") ? "on" : "") + '">' + it[1] + "</a>";
     }).join("");
@@ -262,6 +276,7 @@
         .then(function (r) {
           localStorage.setItem(TOKEN, r.token);
           localStorage.setItem(USUARIO, r.usuario);
+          soyAdmin = !!r.admin;
           location.hash = "#/escribir";
         })
         .catch(function (x) {
@@ -287,6 +302,7 @@
         .then(function (r) {
           localStorage.setItem(TOKEN, r.token);
           localStorage.setItem(USUARIO, r.usuario);
+          soyAdmin = !!r.admin;
           location.hash = "#/";
         })
         .catch(function (x) {
@@ -766,6 +782,7 @@
       '<h2 class="titulo-reporte">Ayuda y sugerencias</h2>' +
       '<p class="sub">Cuéntanos si algo no funciona o comparte una idea para mejorar la web.</p>' +
       '<div class="acciones acciones-ajustes">' +
+      '<a class="btn" href="#/panel">Panel</a>' +
       '<button class="btn sec btn-ajustes-contacto" id="ajustes-reporte" type="button"><span class="icono-ajustes" aria-hidden="true">!</span><span>Reportar un problema</span></button>' +
       '<button class="btn sec btn-ajustes-contacto" id="ajustes-idea" type="button"><span class="icono-ajustes" aria-hidden="true">✦</span><span>Enviar una idea</span></button>' +
       '</div>' +
@@ -777,7 +794,54 @@
     document.getElementById("salir").addEventListener("click", function () {
       localStorage.removeItem(TOKEN);
       localStorage.removeItem(USUARIO);
+      soyAdmin = false;
       location.hash = "#/";
+    });
+  }
+
+  function celda(num, etiqueta) {
+    return "<div><b>" + esc(num == null ? 0 : num) + "</b><span>" + esc(etiqueta) + "</span></div>";
+  }
+
+  function vistaPanel() {
+    return api("/api/panel").then(function (d) {
+      var mb = (Number(d.espacio && d.espacio.bytesBase) / (1024 * 1024));
+      var mbTxt = isFinite(mb) ? mb.toFixed(1) : "0";
+      var cartas = d.cartas || {};
+      var aperturas = d.aperturas || {};
+      var seguridad = d.seguridad || {};
+      var espacio = d.espacio || {};
+      $app.innerHTML =
+        '<section class="pantalla"><p class="kicker">admin</p><h1>Panel</h1>' +
+        '<p class="sub">Números de la web. Desde aquí no se leen las cartas ni las fotos.</p>' +
+        '<p class="cuando">Cartas</p>' +
+        '<div class="cuenta">' +
+        celda(cartas.total, "total") +
+        celda(cartas.creadasHoy, "hoy") +
+        celda(cartas.creadasSemana, "7 días") +
+        celda(cartas.fotos, "fotos") +
+        "</div>" +
+        '<p class="cuando">Apertura</p>' +
+        '<div class="cuenta">' +
+        celda(aperturas.abiertas, "abiertas") +
+        celda(aperturas.pendientes, "en espera") +
+        celda(seguridad.sesionesActivas, "sesiones") +
+        celda(seguridad.intentosFallidos24h, "fallos") +
+        "</div>" +
+        '<p class="sub">Espacio: ' + esc(mbTxt) + " MB de " + esc(espacio.limiteVolumenMB || 500) + " MB (" + esc(espacio.porcentajeVolumen) + "%).</p>" +
+        '<p class="pista">Actualizado ahora. Los fallos son intentos de entrada incorrectos en 24 h.</p>' +
+        "</section>";
+    }, function (e) {
+      if (e.status === 403) {
+        var quien = localStorage.getItem(USUARIO) || "esta";
+        $app.innerHTML =
+          '<section class="pantalla"><p class="kicker">admin</p><h1>Panel</h1>' +
+          '<p class="sub">La cuenta «' + esc(quien) + '» no es la de administrador. Tiene que coincidir, letra por letra, con el usuario admin del servicio.</p>' +
+          '<div class="acciones"><a class="btn" href="#/ajustes">Volver</a></div></section>';
+        return;
+      }
+      if (e.status === 401) { location.hash = "#/entrar"; return; }
+      throw e;
     });
   }
 
@@ -792,23 +856,26 @@
   function route() {
     if (limpiar) { limpiar(); limpiar = null; }
     document.body.classList.remove("leyendo");
-    renderNav();
     var r = ruta();
     var partes = r.split("/");
-    var p = Promise.resolve();
-    if (r === "/" || r === "") p = vistaInicio();
-    else if (r === "/entrar") p = vistaEntrar();
-    else if (r === "/registro") p = vistaRegistro();
-    else if (r === "/escribir") p = protegida(vistaEscribir)();
-    else if (r === "/mis-cartas") p = protegida(vistaMisCartas)();
-    else if (r === "/ajustes") p = protegida(vistaAjustes)();
-    else if (r === "/ayuda") p = vistaAyuda();
-    else if (partes[1] === "carta" && partes[2]) p = vistaCarta(partes[2]);
-    else {
-      $app.innerHTML = errorHTML(new Error("Esta página no existe."));
-      return Promise.resolve();
-    }
-    return Promise.resolve(p).catch(function (e) { $app.innerHTML = errorHTML(e); });
+    return asegurarAdmin().then(function () {
+      renderNav();
+      var p = Promise.resolve();
+      if (r === "/" || r === "") p = vistaInicio();
+      else if (r === "/entrar") p = vistaEntrar();
+      else if (r === "/registro") p = vistaRegistro();
+      else if (r === "/escribir") p = protegida(vistaEscribir)();
+      else if (r === "/mis-cartas") p = protegida(vistaMisCartas)();
+      else if (r === "/ajustes") p = protegida(vistaAjustes)();
+      else if (r === "/panel") p = protegida(vistaPanel)();
+      else if (r === "/ayuda") p = vistaAyuda();
+      else if (partes[1] === "carta" && partes[2]) p = vistaCarta(partes[2]);
+      else {
+        $app.innerHTML = errorHTML(new Error("Esta página no existe."));
+        return;
+      }
+      return Promise.resolve(p);
+    }).catch(function (e) { $app.innerHTML = errorHTML(e); });
   }
 
   var audio = document.getElementById("musica");

@@ -34,6 +34,13 @@ app.use((req, res, next) => {
   next();
 });
 
+function usuarioAdmin() {
+  return String(process.env.ADMIN_USER || "").trim();
+}
+function esAdmin(usuario) {
+  const admin = usuarioAdmin();
+  return admin.length > 0 && String(usuario || "").trim() === admin;
+}
 const hash = (t) => crypto.createHash("sha256").update(t).digest("hex");
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const ID_VALIDO = /^[A-Za-z0-9_-]{1,40}$/;
@@ -170,7 +177,7 @@ app.post("/api/login", wrap(async (req, res) => {
     `insert into sesiones (hash, usuario_id, expira) values ($1, $2, now() + interval '${DURACION_SESION}')`,
     [hash(token), rows[0].id]
   );
-  res.json({ token, usuario: rows[0].usuario });
+  res.json({ token, usuario: rows[0].usuario, admin: esAdmin(rows[0].usuario) });
 }));
 
 app.post("/api/registro", wrap(async (req, res) => {
@@ -194,7 +201,7 @@ app.post("/api/registro", wrap(async (req, res) => {
       `insert into sesiones (hash, usuario_id, expira) values ($1, $2, now() + interval '${DURACION_SESION}')`,
       [hash(token), rows[0].id]
     );
-    res.status(201).json({ token, usuario: rows[0].usuario });
+    res.status(201).json({ token, usuario: rows[0].usuario, admin: esAdmin(rows[0].usuario) });
   } catch (e) {
     if (e.code === "23505") return res.status(400).json({ error: "no_disponible" });
     throw e;
@@ -226,6 +233,10 @@ app.post("/api/clave", auth, wrap(async (req, res) => {
   res.json({ token });
 }));
 
+app.get("/api/yo", auth, wrap(async (req, res) => {
+  res.json({ usuario: req.usuario.usuario, admin: esAdmin(req.usuario.usuario) });
+}));
+
 app.get("/api/mis-cartas", auth, wrap(async (req, res) => {
   const { rows } = await pool.query(
     "select id, destinatario, abre_en, tipo, creado from cartas where usuario_id = $1 order by creado desc",
@@ -235,17 +246,18 @@ app.get("/api/mis-cartas", auth, wrap(async (req, res) => {
 }));
 
 app.get("/api/panel", auth, wrap(async (req, res) => {
-  if (req.usuario.usuario !== process.env.ADMIN_USER) return res.status(403).json({ error: "prohibido" });
+  if (!esAdmin(req.usuario.usuario)) return res.status(403).json({ error: "prohibido" });
   const c = (await pool.query(
     `select count(*)::int as total,
             count(*) filter (where tipo = 'sobre')::int as sobres,
             count(*) filter (where tipo = 'libre')::int as libres,
-            count(*) filter (where tipo = 'libre' and creado >= date_trunc('day', now() at time zone 'America/Havana') at time zone 'America/Havana')::int as hoy,
-            count(*) filter (where tipo = 'libre' and creado >= now() - interval '7 days')::int as semana,
+            count(*) filter (where creado >= date_trunc('day', now() at time zone 'America/Havana') at time zone 'America/Havana')::int as hoy,
+            count(*) filter (where creado >= now() - interval '7 days')::int as semana,
             count(*) filter (where abre_en <= now())::int as abiertas,
             count(*) filter (where abre_en > now())::int as pendientes
      from cartas`
   )).rows[0];
+  const fotos = (await pool.query("select count(*)::int as n from fotos")).rows[0].n;
   const e = (await pool.query("select pg_database_size(current_database())::bigint as bytes")).rows[0];
   const s = (await pool.query(
     `select (select count(*)::int from intentos_login where creado >= now() - interval '24 hours') as fallidos,
@@ -255,7 +267,7 @@ app.get("/api/panel", auth, wrap(async (req, res) => {
   const bytes = Number(e.bytes);
   const dias = Math.max(0, Math.floor((Date.parse(APERTURA_ISO()) - Date.now()) / 86400000));
   res.json({
-    cartas: { total: c.total, sobres: c.sobres, libres: c.libres, creadasHoy: c.hoy, creadasSemana: c.semana },
+    cartas: { total: c.total, sobres: c.sobres, libres: c.libres, fotos, creadasHoy: c.hoy, creadasSemana: c.semana },
     aperturas: { abiertas: c.abiertas, pendientes: c.pendientes, diasParaApertura: dias, fechaApertura: APERTURA_ISO() },
     espacio: { bytesBase: bytes, limiteVolumenMB: 500, porcentajeVolumen: Number((bytes / LIMITE_BYTES * 100).toFixed(1)) },
     seguridad: { intentosFallidos24h: s.fallidos, sesionesActivas: s.activas },
