@@ -52,18 +52,31 @@
   function cuenta(el, fecha, alLlegar) {
     var f = new Date(fecha).getTime();
     var h = null;
-    function tick() {
-      var d = Math.max(0, f - ahora());
-      var s = Math.floor(d / 1000);
+    function pintar(ms) {
+      var s = Math.floor(ms / 1000);
       var dias = Math.floor(s / 86400), hrs = Math.floor(s % 86400 / 3600),
           min = Math.floor(s % 3600 / 60), seg = s % 60;
       el.innerHTML = [[dias, "días"], [hrs, "horas"], [min, "minutos"], [seg, "segundos"]]
         .map(function (p) { return "<div><b>" + String(p[0]).padStart(2, "0") + "</b><span>" + p[1] + "</span></div>"; })
         .join("");
-      if (d <= 0) { clearInterval(h); if (alLlegar) alLlegar(); }
     }
-    tick();
+    function tick() {
+      var d = f - ahora();
+      if (d <= 0) {
+        clearInterval(h);
+        el.innerHTML = '<p class="sub">Ya se pueden abrir</p>';
+        if (alLlegar) alLlegar();
+        return;
+      }
+      pintar(d);
+    }
+    // Si ya pasó al pintar, no arranques un temporizador ni recargues.
+    if (f <= ahora()) {
+      el.innerHTML = '<p class="sub">Ya se pueden abrir</p>';
+      return function () {};
+    }
     h = setInterval(tick, 1000);
+    tick();
     return function () { clearInterval(h); };
   }
 
@@ -101,6 +114,7 @@
   function vistaInicio() {
     return sincronizarReloj().then(function (h) {
       return api("/api/sobres").then(function (sobres) {
+        var ya = new Date(h.abre_en).getTime() <= ahora();
         var orden = sobres.slice().sort(function () { return Math.random() - 0.5; });
         $app.innerHTML =
           '<section class="pantalla">' +
@@ -109,11 +123,24 @@
           '<div class="cuenta" id="cuenta"></div>' +
           '<div class="sobres">' +
           orden.map(function (s) {
-            return '<a class="sobre ' + (s.abierta ? "abierto" : "") + '" href="#/carta/' + esc(s.id) + '"><span>' +
-              esc(s.destinatario) + '</span><small>' + (s.abierta ? "Ábrela" : "Cerrada") + "</small></a>";
+            var abierta = ya || s.abierta;
+            return '<a class="sobre ' + (abierta ? "abierto" : "") + '" href="#/carta/' + esc(s.id) + '"><span>' +
+              esc(s.destinatario) + '</span><small>' + (abierta ? "Ábrela" : "Cerrada") + "</small></a>";
           }).join("") +
           '</div><p class="ayuda-enlace"><a href="#/ayuda">¿Cómo funciona?</a></p></section>';
-        limpiar = cuenta(document.getElementById("cuenta"), h.abre_en, function () { route(); });
+        var el = document.getElementById("cuenta");
+        if (ya) {
+          el.innerHTML = '<p class="sub">Ya se pueden abrir</p>';
+          return;
+        }
+        limpiar = cuenta(el, h.abre_en, function () {
+          var nodos = $app.querySelectorAll(".sobre");
+          for (var i = 0; i < nodos.length; i++) {
+            nodos[i].classList.add("abierto");
+            var small = nodos[i].querySelector("small");
+            if (small) small.textContent = "Ábrela";
+          }
+        });
       });
     });
   }
