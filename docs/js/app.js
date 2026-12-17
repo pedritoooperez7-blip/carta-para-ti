@@ -367,12 +367,12 @@
       htmlSobre({ destinatario: m.destinatario, id: id, inicial: m.inicial }, true, false) +
       "</div></section>" +
       '<div class="puerta"><div class="tarjeta-palabra"><form id="f" autocomplete="off">' +
-      '<p class="kicker-crema">la palabra</p>' +
-      '<h2 class="titulo-crema">Escribe la palabra</h2>' +
-      '<p class="pista-crema">Sin esa palabra, esta carta no se abre.</p>' +
+      '<p class="kicker-crema">la clave</p>' +
+      '<h2 class="titulo-crema">Escribe la clave</h2>' +
+      '<p class="pista-crema">Sin esa clave, esta carta no se abre.</p>' +
       '<div class="linea-crema"></div>' +
-      '<input name="llave" class="input-palabra" required maxlength="80" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="" aria-label="Palabra">' +
-      '<p class="fallo" id="err" hidden>Esa palabra no abre esta carta.</p>' +
+      '<input name="llave" class="input-palabra" required maxlength="80" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="" aria-label="Clave">' +
+      '<p class="fallo" id="err" hidden>Esa clave no abre esta carta.</p>' +
       '<button type="submit" class="btn-abrir-crema" id="abrir">Abrir</button>' +
       "</form></div></div>";
     if (sesion()) {
