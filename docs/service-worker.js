@@ -1,7 +1,8 @@
 "use strict";
 
 const CACHE_PREFIX = "carta-para-ti-shell-";
-const CACHE_NAME = CACHE_PREFIX + "v6";
+const CACHE_NAME = CACHE_PREFIX + "v7";
+const MUSIC_CACHE = "carta-para-ti-music-v1";
 const REVALIDATE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 const SHELL_URLS = [
   "/",
@@ -33,7 +34,8 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
       .then((names) => Promise.all(names
-        .filter((name) => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME)
+        .filter((name) => (name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME) ||
+                          (name.startsWith("carta-para-ti-music-") && name !== MUSIC_CACHE))
         .map((name) => caches.delete(name))))
       .then(() => self.clients.claim())
   );
@@ -86,6 +88,22 @@ function serveNavigation(event, request) {
   }));
 }
 
+// Música: cache-first. La primera descarga exitosa se guarda;
+// si la red se corta después, se sirve de caché sin bloquear.
+function serveMusic(event, request) {
+  return caches.open(MUSIC_CACHE).then((cache) =>
+    cache.match(request).then((cached) => {
+      if (cached) return cached;
+      return fetch(request).then((response) => {
+        if (response.ok) {
+          event.waitUntil(cache.put(request, response.clone()).catch(() => {}));
+        }
+        return response;
+      }).catch(() => Response.error());
+    })
+  );
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
@@ -94,6 +112,11 @@ self.addEventListener("fetch", (event) => {
 
   if (request.mode === "navigate" && (url.pathname === "/" || url.pathname === "/index.html")) {
     event.respondWith(serveNavigation(event, request));
+    return;
+  }
+
+  if (url.pathname === "/assets/musica.mp3" || url.pathname.endsWith("/musica.mp3")) {
+    event.respondWith(serveMusic(event, request));
     return;
   }
 
