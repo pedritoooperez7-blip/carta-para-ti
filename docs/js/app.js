@@ -353,6 +353,7 @@
       '<p class="cuando">La puedes abrir en</p>' +
       '<div class="cuenta" id="cuenta"></div>' +
       '<p class="abre">' + esc(textoCuba(m.abre_en)) + "</p>" +
+      '<p class="pista espera-ayuda">Hasta esa fecha solo verás esta pantalla. Cuando llegue el momento, introduce la llave que te enviaron para leer la carta.</p>' +
       '</section>';
     limpiar = cuenta(document.getElementById("cuenta"), m.abre_en, function () { route(); });
   }
@@ -369,7 +370,7 @@
       '<div class="puerta"><div class="tarjeta-palabra"><form id="f" autocomplete="off">' +
       '<p class="kicker-crema">la clave</p>' +
       '<h2 class="titulo-crema">Escribe la clave</h2>' +
-      '<p class="pista-crema">Sin esa clave, esta carta no se abre.</p>' +
+      '<p class="pista-crema">La fecha de apertura ya llegó. Introduce la llave que te enviaron para leer la carta.</p>' +
       '<div class="linea-crema"></div>' +
       '<input name="llave" class="input-palabra" required maxlength="80" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="" aria-label="Clave">' +
       '<p class="fallo" id="err" hidden>Esa clave no abre esta carta.</p>' +
@@ -552,24 +553,13 @@
     } catch (e) { return iso; }
   }
 
-  function copiarTexto(texto, aviso) {
+  function copiarTexto(texto, aviso, confirmado) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(texto).then(function () { aviso.textContent = "Copiado"; })
+      return navigator.clipboard.writeText(texto).then(function () { aviso.textContent = confirmado || "Copiado"; })
         .catch(function () { aviso.textContent = "Cópialo a mano: " + texto; });
     }
     aviso.textContent = "Cópialo a mano: " + texto;
     return Promise.resolve();
-  }
-
-  function compartir(datos, copia, aviso) {
-    if (navigator.share) {
-      navigator.share(datos).then(function () { aviso.hidden = true; })
-        .catch(function () { copiarTexto(copia, aviso); });
-      aviso.hidden = false;
-      return;
-    }
-    aviso.hidden = false;
-    copiarTexto(copia, aviso);
   }
 
   function vistaEscribir() {
@@ -586,8 +576,57 @@
       '<p class="pista">La llave no se guarda en el servidor. Mándasela tú a la persona por separado.</p>' +
       '<label>Abrir el (hora de Cuba)<input type="datetime-local" name="abrir"></label>' +
       '<div class="fila"><button type="button" class="sec" id="defecto">Medianoche 31 dic 2026</button></div>' +
+      '<button type="button" class="btn sec" id="ver-preview" aria-expanded="false">Ver vista previa</button>' +
+      '<div id="editor-preview" class="editor-preview" hidden></div>' +
       '<p class="fallo" id="err" hidden></p><button type="submit">Crear carta</button></form>' +
       '<div id="listo"></div></section>';
+    var form = document.getElementById("f");
+    var preview = document.getElementById("editor-preview");
+    var btnPreview = document.getElementById("ver-preview");
+    var archivosPreview = [];
+    var urlsPreview = [];
+    function liberarPreview() {
+      urlsPreview.forEach(function (url) { URL.revokeObjectURL(url); });
+      urlsPreview = [];
+      archivosPreview = [];
+    }
+    function pintarPreview() {
+      if (preview.hidden) return;
+      var archivos = Array.prototype.slice.call(form.fotos.files || []).slice(0, 4);
+      var iguales = archivos.length === archivosPreview.length &&
+        archivos.every(function (file, i) { return file === archivosPreview[i]; });
+      if (!iguales) {
+        liberarPreview();
+        archivosPreview = archivos;
+        urlsPreview = archivos.map(function (file) { return URL.createObjectURL(file); });
+      }
+      var nombre = form.destinatario.value.trim();
+      var parrafos = form.texto.value.split(/\n+/).map(function (p) { return p.trim(); }).filter(Boolean);
+      var autor = localStorage.getItem(USUARIO) || "";
+      var fecha = form.abrir.value ? form.abrir.value.replace("T", " · ") + " (hora de Cuba)" : "";
+      preview.innerHTML =
+        '<p class="pista preview-nota">Esta vista solo aparece aquí; la carta cifrada se enviará cuando pulses “Crear carta”.</p>' +
+        '<article class="carta-abierta preview-carta">' +
+        '<p class="kicker-carta">una carta</p>' +
+        '<h2 class="titulo-carta">' + esc(nombre ? "Para " + nombre : "Tu carta") + "</h2>" +
+        (fecha ? '<p class="fecha-carta">' + esc(fecha) + "</p>" : "") +
+        '<div class="regla-carta"></div>' +
+        (urlsPreview.length ? '<div class="fotos-carta">' + urlsPreview.map(function (url) { return '<img alt="" src="' + esc(url) + '">'; }).join("") + "</div>" : "") +
+        '<div class="cuerpo-carta">' + (parrafos.length ? parrafos.map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("") : '<p class="preview-vacio">Tu mensaje aparecerá aquí.</p>') + "</div>" +
+        '<div class="cierre-carta"><p class="firma-carta">' + (autor ? 'Con amor de <span class="firma-nombre">' + esc(autor) + "</span>" : "Con amor") + "</p></div>" +
+        "</article>" +
+        (form.fotos.files && form.fotos.files.length > 4 ? '<p class="pista">Solo se mostrarán las primeras cuatro fotos.</p>' : "");
+    }
+    btnPreview.addEventListener("click", function () {
+      preview.hidden = !preview.hidden;
+      btnPreview.setAttribute("aria-expanded", String(!preview.hidden));
+      btnPreview.textContent = preview.hidden ? "Ver vista previa" : "Ocultar vista previa";
+      if (!preview.hidden) pintarPreview();
+      else liberarPreview();
+    });
+    form.addEventListener("input", pintarPreview);
+    document.querySelector('[name=fotos]').addEventListener("change", pintarPreview);
+    limpiar = liberarPreview;
     function pintarFecha() {
       var inp = document.querySelector('[name=abrir]');
       if (!inp.value) inp.value = "2026-12-31T00:00";
@@ -598,6 +637,7 @@
     });
     document.getElementById("defecto").addEventListener("click", function () {
       document.querySelector('[name=abrir]').value = "2026-12-31T00:00";
+      pintarPreview();
     });
     document.querySelector('[name=fotos]').addEventListener("change", function (ev) {
       var nota = document.getElementById("fotos-nota");
@@ -661,32 +701,41 @@
               }
             }).then(function (res) {
               setProg(100, "¡Listo!");
+              var llaveGuardada = false;
               try {
                 var mis = JSON.parse(localStorage.getItem(MIS_LLAVES) || "{}");
                 mis[res.id] = llave;
                 localStorage.setItem(MIS_LLAVES, JSON.stringify(mis));
+                llaveGuardada = true;
               } catch (x) {}
               var enlace = enlaceCarta(res.id);
               var waEnlace = "https://wa.me/?text=" + encodeURIComponent("Te escribí una carta. Ábrela aquí: " + enlace);
               var waLlave = "https://wa.me/?text=" + encodeURIComponent("La llave para abrir tu carta es: " + llave);
               f.style.display = "none";
-              var textoTodo = "Te escribí una carta.\nEnlace: " + enlace + "\nLlave: " + llave;
               document.getElementById("listo").innerHTML =
                 '<div class="aviso aviso-compacto">' +
                 '<h2>¡Carta creada!</h2>' +
-                '<p class="sub">Sin la llave no se puede abrir. Guárdala o compártela.</p>' +
+                '<p class="sub">' + (llaveGuardada
+                  ? "La llave está guardada en este navegador, no en el servidor. Comparte el enlace y la llave por separado."
+                  : "No se pudo guardar la llave en este navegador. Cópiala ahora y guárdala en un lugar seguro; no se puede recuperar.") + "</p>" +
                 '<p class="dato"><span class="etiqueta">Enlace</span><br><a href="' + esc(enlace) + '">' + esc(enlace) + "</a></p>" +
                 '<p class="dato"><span class="etiqueta">Llave</span><br><code>' + esc(llave) + "</code></p>" +
                 '<div class="acciones acciones-compactas">' +
-                '<button type="button" class="btn" id="sh-todo">Copiar enlace y llave</button>' +
+                '<button type="button" class="btn btn-copiar-enlace">Copiar enlace</button>' +
                 '<a class="btn sec" target="_blank" rel="noopener" href="' + esc(waEnlace) + '">WhatsApp: enlace</a>' +
+                '<button type="button" class="btn sec btn-copiar-llave">Copiar llave</button>' +
                 '<a class="btn sec" target="_blank" rel="noopener" href="' + esc(waLlave) + '">WhatsApp: llave</a>' +
                 '<a class="btn sec" href="#/escribir">Otra carta</a>' +
                 '</div>' +
                 '<p class="pista" id="copiado" hidden></p></div>';
               var aviso = document.getElementById("copiado");
-              document.getElementById("sh-todo").addEventListener("click", function () {
-                compartir({ title: "Una carta para ti", text: textoTodo }, textoTodo, aviso);
+              document.querySelector(".btn-copiar-enlace").addEventListener("click", function () {
+                aviso.hidden = false;
+                copiarTexto(enlace, aviso, "Enlace copiado. Envíalo por separado de la llave.");
+              });
+              document.querySelector(".btn-copiar-llave").addEventListener("click", function () {
+                aviso.hidden = false;
+                copiarTexto(llave, aviso, "Llave copiada. Envíala por separado del enlace.");
               });
             });
       }).catch(function (x) {
@@ -726,10 +775,13 @@
       try { mis = JSON.parse(localStorage.getItem(MIS_LLAVES) || "{}"); } catch (x) {}
       $app.innerHTML =
         '<section class="pantalla"><p class="kicker">tuyas</p><h1>Mis cartas</h1>' +
+        '<p class="aviso aviso-llaves">Las llaves solo se guardan en este navegador, no en el servidor. Guarda una copia segura fuera de este dispositivo antes de cambiar de teléfono o borrar sus datos.</p>' +
         '<div class="lista">' +
         lista.map(function (c) {
           var enlace = enlaceCarta(c.id);
           var llave = mis[c.id] || "";
+          var waEnlace = "https://wa.me/?text=" + encodeURIComponent("Te escribí una carta. Ábrela aquí: " + enlace);
+          var waLlave = "https://wa.me/?text=" + encodeURIComponent("La llave para abrir tu carta es: " + llave);
           var html =
             '<div class="item item-propia">' +
             '<div class="item-cabecera">' +
@@ -739,13 +791,15 @@
             html +=
               '<p class="dato dato-llave"><span class="etiqueta">Llave</span> <code>' + esc(llave) + '</code></p>' +
               '<div class="acciones acciones-compactas">' +
+              '<button type="button" class="btn sec btn-copiar-enlace" data-enlace="' + esc(enlace) + '">Copiar enlace</button>' +
+              '<a class="btn sec" target="_blank" rel="noopener" href="' + esc(waEnlace) + '">WhatsApp: enlace</a>' +
               '<button type="button" class="btn sec btn-copiar-llave" data-llave="' + esc(llave) + '">Copiar llave</button>' +
-              '<button type="button" class="btn sec btn-copiar-todo" data-enlace="' + esc(enlace) + '" data-llave="' + esc(llave) + '">Copiar enlace y llave</button>' +
+              '<a class="btn sec" target="_blank" rel="noopener" href="' + esc(waLlave) + '">WhatsApp: llave</a>' +
               '<a class="btn sec" href="#/carta/' + esc(c.id) + '">Abrir carta</a>' +
               '</div>';
           } else {
             html +=
-              '<p class="pista">No tienes la llave guardada en este dispositivo.</p>' +
+              '<p class="fallo aviso-sin-llave">No hay una llave guardada en este navegador. Sin ella no podrás abrir la vista previa; búscala donde la guardaste.</p>' +
               '<div class="acciones acciones-compactas">' +
               '<a class="btn sec" href="#/carta/' + esc(c.id) + '">Abrir carta</a>' +
               '</div>';
@@ -755,20 +809,19 @@
         }).join("") +
         '</div><p class="pista" id="copiado-mis" hidden></p></section>';
       var aviso = document.getElementById("copiado-mis");
+      var botonesEnlace = $app.querySelectorAll(".btn-copiar-enlace");
+      for (var k = 0; k < botonesEnlace.length; k++) {
+        botonesEnlace[k].addEventListener("click", function (ev) {
+          aviso.hidden = false;
+          copiarTexto(ev.currentTarget.getAttribute("data-enlace"), aviso, "Enlace copiado. Envíalo por separado de la llave.");
+        });
+      }
       var botonesLlave = $app.querySelectorAll(".btn-copiar-llave");
       for (var i = 0; i < botonesLlave.length; i++) {
         botonesLlave[i].addEventListener("click", function (ev) {
           var k = ev.currentTarget.getAttribute("data-llave");
-          compartir({ title: "Llave de tu carta", text: "La llave para abrir tu carta es: " + k }, k, aviso);
-        });
-      }
-      var botonesTodo = $app.querySelectorAll(".btn-copiar-todo");
-      for (var j = 0; j < botonesTodo.length; j++) {
-        botonesTodo[j].addEventListener("click", function (ev) {
-          var el = ev.currentTarget.getAttribute("data-enlace");
-          var k = ev.currentTarget.getAttribute("data-llave");
-          var txt = "Te escribí una carta.\nEnlace: " + el + "\nLlave: " + k;
-          compartir({ title: "Una carta para ti", text: txt }, txt, aviso);
+          aviso.hidden = false;
+          copiarTexto(k, aviso, "Llave copiada. Envíala por separado del enlace.");
         });
       }
     });
@@ -862,14 +915,14 @@
       '<section class="pantalla"><p class="kicker">ayuda</p><h1>Cómo funciona</h1>' +
       '<p class="sub">Escribe una carta personal, protégela con una llave secreta y compártela con quien quieras. La persona podrá leerla cuando llegue la fecha de apertura que elegiste.</p>' +
       '<h2>1. Crea tu cuenta y escribe</h2>' +
-      '<p class="sub">Para crear una carta, inicia sesión o regístrate con un nombre de usuario y una contraseña. En “Escribir” indica para quién es, redacta el mensaje y, si quieres, añade hasta cuatro fotos. Las fotos se reducen y se cifran en tu dispositivo antes de enviarse.</p>' +
+      '<p class="sub">Para crear una carta, inicia sesión o regístrate con un nombre de usuario y una contraseña. En “Escribir” indica para quién es, redacta el mensaje y, si quieres, añade hasta cuatro fotos. Puedes usar “Ver vista previa” para comprobar cómo quedará; solo se muestra en tu dispositivo. Las fotos se reducen y se cifran aquí antes de enviarse.</p>' +
       '<h2>2. Elige la llave y la fecha</h2>' +
       '<p class="sub">Escribe una llave secreta de al menos 8 caracteres o genera una automáticamente. Elige cuándo se podrá abrir: la fecha y hora se interpretan en la zona horaria de Cuba. De forma predeterminada, la carta se programa para la medianoche del 31 de diciembre de 2026.</p>' +
       '<p class="sub">La llave es imprescindible para leer la carta y no se envía al servidor. Guárdala y compártela con cuidado; si la pierdes, no hay una opción para recuperarla. En el dispositivo donde creaste la carta puede quedar guardada para permitirte verla antes de la fecha.</p>' +
       '<h2>3. Comparte el enlace</h2>' +
-      '<p class="sub">Cuando termine de crearse, copia el enlace de la carta y envíaselo a la persona. Envíale la llave por separado, preferiblemente por otro medio. El enlace por sí solo no permite leer el contenido.</p>' +
+      '<p class="sub">Cuando termine de crearse, copia el enlace y envíaselo a la persona. Copia la llave y envíasela por separado, preferiblemente por otro medio. El enlace por sí solo no permite leer el contenido.</p>' +
       '<h2>4. Apertura y lectura</h2>' +
-      '<p class="sub">Antes de la fecha, quien recibe el enlace verá para quién es la carta, quién la envió y una cuenta atrás. Cuando llegue el momento, podrá abrir el enlace, escribir la llave y leer la carta y sus fotos. No necesita crear una cuenta. Si introduce una llave incorrecta, puede intentarlo de nuevo.</p>' +
+      '<p class="sub">Antes de la fecha, quien recibe el enlace verá para quién es la carta, quién la envió y una cuenta atrás; no podrá ver la vista previa del autor. Cuando llegue el momento, podrá abrir el enlace, escribir la llave y leer la carta y sus fotos. No necesita crear una cuenta. Si introduce una llave incorrecta, puede intentarlo de nuevo.</p>' +
       '<h2>Privacidad y conservación</h2>' +
       '<p class="sub">El texto y las fotos se cifran en el navegador antes de guardarse; el servidor no recibe la llave para descifrarlos. Para que la aplicación funcione, sí conserva algunos datos asociados, como el nombre de usuario del creador, el destinatario, la fecha de apertura y, si lo proporcionas, el WhatsApp. La llave no se guarda en el servidor.</p>' +
       '<p class="sub">Mantén la llave en un lugar seguro y no borres los datos del navegador del dispositivo donde creaste la carta hasta haberla compartido y comprobado. En “Mis cartas” puedes consultar tus cartas, volver a abrirlas y copiar el enlace y la llave si está guardada en ese dispositivo.</p>' +
