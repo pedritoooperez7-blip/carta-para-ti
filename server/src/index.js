@@ -347,11 +347,17 @@ app.delete("/api/cartas/:id", auth, wrap(async (req, res) => {
 }));
 
 app.use(express.static(fileURLToPath(new URL("../../docs/", import.meta.url)), {
-  maxAge: "5m",
   setHeaders(res, filePath) {
-    res.setHeader("Cache-Control", filePath.endsWith("/index.html") || filePath.endsWith("/service-worker.js")
-      ? "no-cache"
-      : "public, max-age=300");
+    const archivo = filePath.replace(/\\/g, "/");
+    if (archivo.endsWith("/index.html") || archivo.endsWith("/service-worker.js")) {
+      res.setHeader("Cache-Control", "no-cache");
+      return;
+    }
+    if (archivo.endsWith(".mp3")) {
+      res.setHeader("Cache-Control", "public, max-age=604800");
+      return;
+    }
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
   }
 }));
 

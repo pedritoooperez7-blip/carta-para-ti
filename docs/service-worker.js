@@ -1,8 +1,8 @@
 "use strict";
 
 const CACHE_PREFIX = "carta-para-ti-shell-";
-const CACHE_NAME = CACHE_PREFIX + "v4";
-const REVALIDATE_AFTER_MS = 5 * 60 * 1000;
+const CACHE_NAME = CACHE_PREFIX + "v5";
+const REVALIDATE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 const SHELL_URLS = [
   "/",
   "/index.html",
@@ -51,7 +51,9 @@ function cacheResponse(cache, request, response) {
 }
 
 function serveShellAsset(request) {
+  const versionado = new URL(request.url).searchParams.has("v");
   return caches.open(CACHE_NAME).then((cache) => cache.match(request).then((cached) => {
+    if (versionado && cached) return cached;
     const cachedAt = cached && Number(cached.headers.get("X-SW-Cached-At"));
     const isFresh = Number.isFinite(cachedAt) && Date.now() - cachedAt < REVALIDATE_AFTER_MS;
     if (cached && isFresh) return cached;

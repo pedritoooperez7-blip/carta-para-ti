@@ -11,6 +11,7 @@
   var offset = 0;
   var limpiar = null;
   var soyAdmin = null;
+  var rutaGen = 0;
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -214,52 +215,57 @@
         '</section>';
       return Promise.resolve();
     }
-    return sincronizarReloj().then(function (h) {
-      return api("/api/sobres").then(function (sobres) {
-        if (!sobres.length) {
-          $app.innerHTML =
-            '<section class="pantalla">' +
-            '<span class="corazon">♥</span>' +
-            '<p class="kicker">con amor</p><h1>Para ti</h1>' +
-            '<p class="sub">Todavía no tienes sobres.</p>' +
-            '<div class="acciones"><a class="btn" href="#/escribir">Crear tu primer sobre</a></div>' +
-            '<p class="ayuda-enlace"><a href="#/ayuda">¿Cómo funciona?</a></p></section>';
-          return;
-        }
-        var orden = sobres.slice().sort(function () { return Math.random() - 0.5; });
-        var tieneProxima = !!(h && h.abre_en);
-        var yaTodas = sobres.every(function (s) { return s.abierta; });
-        var cuentaHtml = tieneProxima
-          ? '<p class="sub">Esta cuenta atrás es de la carta que se abre más pronto.</p><p class="cuando">Se abre en</p><div class="cuenta" id="cuenta"></div>'
-          : (yaTodas
-              ? '<p class="sub">Todas tus cartas ya se pueden abrir.</p>'
-              : '<p class="sub">No hay cartas pendientes de apertura.</p>');
+    return pintarSobres(api("/api/sobres"), rutaGen);
+  }
+
+  function pintarSobres(sobresP, gen) {
+    return sobresP.then(function (sobres) {
+      if (gen !== rutaGen) return;
+      if (!sobres.length) {
         $app.innerHTML =
           '<section class="pantalla">' +
           '<span class="corazon">♥</span>' +
           '<p class="kicker">con amor</p><h1>Para ti</h1>' +
-          cuentaHtml +
-          '<div class="sobres">' +
-          orden.map(function (s) {
-            return htmlSobre(s, !!s.abierta, true);
-          }).join("") +
-          '</div><p class="ayuda-enlace"><a href="#/ayuda">¿Cómo funciona?</a></p></section>';
-        engancharSobres($app);
-        if (tieneProxima) {
-          var el = document.getElementById("cuenta");
-          limpiar = cuenta(el, h.abre_en, function () {
-            var nodos = $app.querySelectorAll(".sobre");
-            for (var i = 0; i < nodos.length; i++) {
-              nodos[i].classList.add("abierto");
-              var small = nodos[i].querySelector("small");
-              if (small) small.textContent = "Ábrela";
-            }
-          });
+          '<p class="sub">Todavía no tienes sobres.</p>' +
+          '<div class="acciones"><a class="btn" href="#/escribir">Crear tu primer sobre</a></div>' +
+          '<p class="ayuda-enlace"><a href="#/ayuda">¿Cómo funciona?</a></p></section>';
+        return;
+      }
+      var orden = sobres.slice().sort(function () { return Math.random() - 0.5; });
+      var futuras = sobres.filter(function (s) { return !s.abierta; });
+      futuras.sort(function (a, b) { return new Date(a.abre_en) - new Date(b.abre_en); });
+      var abreEn = futuras.length ? futuras[0].abre_en : null;
+      var yaTodas = sobres.every(function (s) { return s.abierta; });
+      var cuentaHtml = abreEn
+        ? '<p class="sub">Esta cuenta atrás es de la carta que se abre más pronto.</p><p class="cuando">Se abre en</p><div class="cuenta" id="cuenta"></div>'
+        : (yaTodas
+            ? '<p class="sub">Todas tus cartas ya se pueden abrir.</p>'
+            : '<p class="sub">No hay cartas pendientes de apertura.</p>');
+      $app.innerHTML =
+        '<section class="pantalla">' +
+        '<span class="corazon">♥</span>' +
+        '<p class="kicker">con amor</p><h1>Para ti</h1>' +
+        cuentaHtml +
+        '<div class="sobres">' +
+        orden.map(function (s) {
+          return htmlSobre(s, !!s.abierta, true);
+        }).join("") +
+        '</div><p class="ayuda-enlace"><a href="#/ayuda">¿Cómo funciona?</a></p></section>';
+      engancharSobres($app);
+      if (!abreEn) return;
+      var el = document.getElementById("cuenta");
+      limpiar = cuenta(el, abreEn, function () {
+        var nodos = $app.querySelectorAll(".sobre");
+        for (var i = 0; i < nodos.length; i++) {
+          nodos[i].classList.add("abierto");
+          var small = nodos[i].querySelector("small");
+          if (small) small.textContent = "Ábrela";
         }
-      }).catch(function (e) {
-        if (e.status === 401) { location.hash = "#/entrar"; return; }
-        throw e;
       });
+    }).catch(function (e) {
+      if (gen !== rutaGen) return;
+      if (e.status === 401) { location.hash = "#/entrar"; return; }
+      throw e;
     });
   }
 
@@ -957,11 +963,26 @@
   }
 
   function route() {
+    rutaGen++;
+    var gen = rutaGen;
     if (limpiar) { limpiar(); limpiar = null; }
     document.body.classList.remove("leyendo");
     var r = ruta();
     var partes = r.split("/");
-    return asegurarAdmin().then(function () {
+    var yoP = asegurarAdmin();
+
+    if ((r === "/" || r === "") && sesion()) {
+      renderNav();
+      sincronizarReloj().catch(function () {});
+      yoP.then(function () { if (gen === rutaGen) renderNav(); });
+      return pintarSobres(api("/api/sobres"), gen).catch(function (e) {
+        if (gen !== rutaGen) return;
+        $app.innerHTML = errorHTML(e);
+      });
+    }
+
+    return yoP.then(function () {
+      if (gen !== rutaGen) return;
       renderNav();
       var p = Promise.resolve();
       if (r === "/" || r === "") p = vistaInicio();
@@ -978,7 +999,10 @@
         return;
       }
       return Promise.resolve(p);
-    }).catch(function (e) { $app.innerHTML = errorHTML(e); });
+    }).catch(function (e) {
+      if (gen !== rutaGen) return;
+      $app.innerHTML = errorHTML(e);
+    });
   }
 
   var audio = document.getElementById("musica");
