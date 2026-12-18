@@ -550,67 +550,69 @@ h2 {
 .tarjeta-palabra {
   position: relative;
   z-index: 1;
-  background: #faf6ee;
-  color: #3b2a30;
+  background: var(--panel);
+  color: var(--texto);
   border-radius: 20px;
   padding: 28px 24px 24px;
   max-width: 340px;
   width: 100%;
-  box-shadow: 0 16px 48px rgba(0,0,0,0.4);
+  border: 1px solid var(--borde);
+  box-shadow: 0 16px 48px rgba(0,0,0,0.48);
   text-align: center;
+  backdrop-filter: blur(14px);
 }
 .kicker-crema {
   text-transform: lowercase;
   letter-spacing: 0.2em;
   font-size: 0.75rem;
-  color: #8a6a72;
+  color: var(--acento);
   margin: 0 0 6px;
 }
 .titulo-crema {
   font-family: "Great Vibes", cursive;
   font-size: 2.2rem;
-  color: #6b2c3e;
+  color: #f3d5df;
   margin: 0 0 10px;
   font-weight: 400;
 }
 .pista-crema {
-  color: #5c4a50;
+  color: var(--suave);
   font-size: 0.95rem;
   margin: 0 0 16px;
 }
 .linea-crema {
   height: 1px;
-  background: linear-gradient(90deg, transparent, #c4a090, transparent);
+  background: linear-gradient(90deg, transparent, var(--borde), transparent);
   margin: 0 10px 18px;
 }
 .input-palabra {
   width: 100%;
   background: transparent !important;
   border: none !important;
-  border-bottom: 1px solid #c4a090 !important;
+  border-bottom: 1px solid var(--borde) !important;
   border-radius: 0 !important;
   text-align: center;
-  color: #3b2a30 !important;
+  color: var(--texto) !important;
   font-size: 1.15rem;
   padding: 10px 8px !important;
   margin-bottom: 14px;
 }
 .input-palabra:focus {
   outline: none;
-  border-bottom-color: #8b2e3c !important;
+  border-bottom-color: var(--acento) !important;
 }
 .btn-abrir-crema {
-  background: #8b2e3c !important;
-  color: #faf6ee !important;
+  background: linear-gradient(135deg, #e0789f, #c45a7e) !important;
+  color: #1a0a12 !important;
   border-radius: 999px !important;
   padding: 12px 36px !important;
-  box-shadow: none !important;
+  box-shadow: 0 4px 16px rgba(224, 120, 159, 0.25) !important;
 }
-.tarjeta-palabra .fallo { color: #a33; font-size: 0.9rem; margin: 0 0 10px; }
+.tarjeta-palabra .fallo { color: #ff9bb0; font-size: 0.9rem; margin: 0 0 10px; }
 
 .carta-abierta {
   background: transparent;
-  color: #3b2a30;
+  color: var(--texto);
   padding: 8px 2px 12px;
   max-width: none;
   margin: 0;
@@ -619,23 +621,33 @@ h2 {
   border-radius: 0;
   box-shadow: none;
 }
+.carta-abierta > .pista {
+  margin: 0 0 18px;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+  color: var(--suave);
+  text-align: center;
+}
 .kicker-carta {
   text-transform: uppercase;
   letter-spacing: 0.32em;
   font-size: 0.7rem;
-  color: #94732f;
+  color: var(--oro);
   margin: 0 0 6px;
 }
 .titulo-carta {
   font-family: "Great Vibes", cursive;
   font-size: 3.3rem;
   line-height: 0.95;
-  color: #8c3a4a;
+  color: #f3d5df;
   margin: 0 0 6px;
   font-weight: 400;
+  text-shadow: 0 2px 24px rgba(232, 160, 184, 0.15);
 }
 .fecha-carta {
-  color: #7a5a48;
+  color: var(--suave);
   font-size: 1.12rem;
   font-style: italic;
   margin: 0 0 16px;
@@ -643,7 +655,7 @@ h2 {
 .regla-carta {
   height: 1px;
   margin: 0 8px 20px;
-  background: linear-gradient(90deg, transparent, #c6a15b, transparent);
+  background: linear-gradient(90deg, transparent, var(--oro), transparent);
 }
 .fotos-carta {
   display: grid;
@@ -668,7 +680,7 @@ h2 {
   text-align: left;
   font-size: 1.22rem;
   line-height: 1.55;
-  color: #3a241c;
+  color: var(--texto);
 }
 .cuerpo-carta p { margin: 0 0 14px; }
 .cierre-carta {
@@ -681,7 +693,7 @@ h2 {
 .firma-carta {
   font-family: "Great Vibes", cursive;
   font-size: clamp(2.4rem, 9vw, 2.8rem);
-  color: #8c3a4a;
+  color: #f3d5df;
   margin: 0;
   line-height: 0.9;
   text-align: left;
@@ -691,7 +703,7 @@ h2 {
   font-style: italic;
   font-weight: 500;
   font-size: 1.28rem;
-  color: #7a3e48;
+  color: var(--acento);
   margin-left: 4px;
   letter-spacing: 0.01em;
   position: relative;
@@ -703,12 +715,12 @@ h2 {
   display: inline-flex !important;
   align-items: center;
   gap: 8px;
-  background: linear-gradient(180deg, #e0c07a, #c6a15b) !important;
-  color: #fff !important;
+  background: linear-gradient(135deg, #e0789f, #c45a7e) !important;
+  color: #1a0a12 !important;
   border: 0 !important;
   border-radius: 999px !important;
   padding: 7px 14px 7px 7px !important;
-  box-shadow: 0 8px 18px rgba(120, 86, 28, 0.22) !important;
+  box-shadow: 0 8px 18px rgba(224, 120, 159, 0.22) !important;
   font-family: "Cormorant Garamond", Georgia, serif;
   font-size: 1.05rem;
   line-height: 1;
@@ -717,7 +729,7 @@ h2 {
   width: 26px;
   height: 26px;
   border-radius: 8px;
-  background: #3a74b8;
+  background: rgba(26, 10, 18, 0.7);
   display: grid;
   place-items: center;
 }
@@ -741,19 +753,22 @@ h2 {
 .corazon-final { display: none; }
 .acciones-carta { justify-content: center; }
 .acciones-carta .btn {
-  background: #8b2e3c;
-  color: #faf6ee;
+  background: linear-gradient(135deg, #e0789f, #c45a7e);
+  color: #1a0a12;
   box-shadow: none;
 }
 .acciones-carta .btn.sec {
   background: transparent;
-  color: #8b2e3c;
-  border-color: #c4a090;
+  color: var(--acento);
+  border-color: var(--borde);
 }
 
 body:has(.carta-abierta),
 body.leyendo {
-  background: #faf6ee;
+  background:
+    radial-gradient(ellipse 120% 80% at 50% -20%, #2a1220 0%, transparent 55%),
+    radial-gradient(ellipse 80% 50% at 80% 100%, #1a0c14 0%, transparent 50%),
+    var(--fondo);
   padding-bottom: env(safe-area-inset-bottom, 0);
 }
 body:has(.carta-abierta) .sky,
