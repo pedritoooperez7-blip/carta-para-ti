@@ -31,6 +31,15 @@ create table if not exists fotos (
   primary key (carta_id, n)
 );
 
+-- Intentos de autenticación para rate-limiting (login y registro)
+create table if not exists intentos_auth (
+  id bigserial primary key,
+  clave text not null,
+  creado timestamptz not null default now()
+);
+create index if not exists intentos_auth_clave_creado on intentos_auth (clave, creado);
+
+-- Tabla legacy (se mantiene por compatibilidad)
 create table if not exists intentos_login (
   id bigserial primary key,
   creado timestamptz not null default now()
