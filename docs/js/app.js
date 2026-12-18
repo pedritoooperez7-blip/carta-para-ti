@@ -586,26 +586,21 @@
     var preview = document.getElementById("editor-preview");
     var btnPreview = document.getElementById("ver-preview");
     var archivosPreview = [];
-    var urlsPreview = [];
-    function liberarPreview() {
-      urlsPreview.forEach(function (url) { URL.revokeObjectURL(url); });
-      urlsPreview = [];
-      archivosPreview = [];
-    }
-    function pintarPreview() {
-      if (preview.hidden) return;
-      var archivos = Array.prototype.slice.call(form.fotos.files || []).slice(0, 4);
-      var iguales = archivos.length === archivosPreview.length &&
-        archivos.every(function (file, i) { return file === archivosPreview[i]; });
-      if (!iguales) {
-        liberarPreview();
-        archivosPreview = archivos;
-        urlsPreview = archivos.map(function (file) { return URL.createObjectURL(file); });
-      }
+    var fotosPreview = [];
+    var genPreview = 0;
+    var cargandoPreview = false;
+    function htmlPreview(cargando) {
       var nombre = form.destinatario.value.trim();
       var parrafos = form.texto.value.split(/\n+/).map(function (p) { return p.trim(); }).filter(Boolean);
       var autor = localStorage.getItem(USUARIO) || "";
       var fecha = form.abrir.value ? form.abrir.value.replace("T", " · ") + " (hora de Cuba)" : "";
+      var fotosHtml = "";
+      if (cargando) fotosHtml = '<p class="pista">Preparando las fotos…</p>';
+      else if (fotosPreview.length) {
+        fotosHtml = '<div class="fotos-carta">' + fotosPreview.map(function (url) {
+          return '<img alt="" src="' + url + '">';
+        }).join("") + "</div>";
+      }
       preview.innerHTML =
         '<p class="pista preview-nota">Esta vista solo aparece aquí; la carta cifrada se enviará cuando pulses “Crear carta”.</p>' +
         '<article class="carta-abierta preview-carta">' +
@@ -613,22 +608,61 @@
         '<h2 class="titulo-carta">' + esc(nombre ? "Para " + nombre : "Tu carta") + "</h2>" +
         (fecha ? '<p class="fecha-carta">' + esc(fecha) + "</p>" : "") +
         '<div class="regla-carta"></div>' +
-        (urlsPreview.length ? '<div class="fotos-carta">' + urlsPreview.map(function (url) { return '<img alt="" src="' + esc(url) + '">'; }).join("") + "</div>" : "") +
+        fotosHtml +
         '<div class="cuerpo-carta">' + (parrafos.length ? parrafos.map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("") : '<p class="preview-vacio">Tu mensaje aparecerá aquí.</p>') + "</div>" +
         '<div class="cierre-carta"><p class="firma-carta">' + (autor ? 'Con amor de <span class="firma-nombre">' + esc(autor) + "</span>" : "Con amor") + "</p></div>" +
         "</article>" +
         (form.fotos.files && form.fotos.files.length > 4 ? '<p class="pista">Solo se mostrarán las primeras cuatro fotos.</p>' : "");
+    }
+    function pintarPreview() {
+      if (preview.hidden) return;
+      var archivos = Array.prototype.slice.call(form.fotos.files || []).slice(0, 4);
+      var iguales = archivos.length === archivosPreview.length &&
+        archivos.every(function (file, i) { return file === archivosPreview[i]; });
+      if (iguales) { htmlPreview(cargandoPreview); return; }
+      archivosPreview = archivos;
+      fotosPreview = [];
+      var ticket = ++genPreview;
+      if (!archivos.length) { cargandoPreview = false; htmlPreview(false); return; }
+      cargandoPreview = true;
+      htmlPreview(true);
+      var chain = Promise.resolve();
+      var salidas = [];
+      var fallos = 0;
+      archivos.forEach(function (file) {
+        chain = chain.then(function () {
+          return resizeImagen(file).then(function (data) { salidas.push(data); }, function () { fallos++; });
+        });
+      });
+      chain.then(function () {
+        if (ticket !== genPreview) return;
+        cargandoPreview = false;
+        fotosPreview = salidas;
+        if (preview.hidden) return;
+        htmlPreview(false);
+        if (!fallos) return;
+        var aviso = document.createElement("p");
+        aviso.className = "pista";
+        aviso.textContent = fallos === 1
+          ? "Una foto no se pudo previsualizar. Prueba con JPG o PNG."
+          : fallos + " fotos no se pudieron previsualizar. Prueba con JPG o PNG.";
+        preview.appendChild(aviso);
+      });
     }
     btnPreview.addEventListener("click", function () {
       preview.hidden = !preview.hidden;
       btnPreview.setAttribute("aria-expanded", String(!preview.hidden));
       btnPreview.textContent = preview.hidden ? "Ver vista previa" : "Ocultar vista previa";
       if (!preview.hidden) pintarPreview();
-      else liberarPreview();
+      else {
+        genPreview++;
+        cargandoPreview = false;
+        if (!fotosPreview.length) archivosPreview = [];
+      }
     });
     form.addEventListener("input", pintarPreview);
     document.querySelector('[name=fotos]').addEventListener("change", pintarPreview);
-    limpiar = liberarPreview;
+    limpiar = function () { genPreview++; };
     document.getElementById("gen").addEventListener("click", function () {
       document.querySelector('[name=llave]').value = Caja.generarLlave();
     });
