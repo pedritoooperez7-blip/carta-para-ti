@@ -1,7 +1,7 @@
 "use strict";
 
 const CACHE_PREFIX = "carta-para-ti-shell-";
-const CACHE_NAME = CACHE_PREFIX + "v5";
+const CACHE_NAME = CACHE_PREFIX + "v6";
 const REVALIDATE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 const SHELL_URLS = [
   "/",
@@ -50,31 +50,40 @@ function cacheResponse(cache, request, response) {
   return cache.put(request, stored);
 }
 
-function serveShellAsset(request) {
+function refrescar(cache, request, cached) {
+  return fetch(request).then((response) => {
+    if (response.ok) return cacheResponse(cache, request, response).then(() => response);
+    return cached || response;
+  }).catch(() => cached || Response.error());
+}
+
+function serveShellAsset(event, request) {
   const versionado = new URL(request.url).searchParams.has("v");
   return caches.open(CACHE_NAME).then((cache) => cache.match(request).then((cached) => {
-    if (versionado && cached) return cached;
-    const cachedAt = cached && Number(cached.headers.get("X-SW-Cached-At"));
-    const isFresh = Number.isFinite(cachedAt) && Date.now() - cachedAt < REVALIDATE_AFTER_MS;
-    if (cached && isFresh) return cached;
-
-    return fetch(request).then((response) => {
-      if (response.ok) return cacheResponse(cache, request, response).then(() => response);
-      return cached || response;
-    }).catch((error) => {
-      if (cached) return cached;
-      throw error;
-    });
+    if (cached) {
+      if (!versionado) {
+        const cachedAt = Number(cached.headers.get("X-SW-Cached-At"));
+        const isFresh = Number.isFinite(cachedAt) && Date.now() - cachedAt < REVALIDATE_AFTER_MS;
+        if (!isFresh) event.waitUntil(refrescar(cache, request, cached).catch(() => {}));
+      }
+      return cached;
+    }
+    return refrescar(cache, request, null);
   }));
 }
 
-function serveNavigation(request) {
-  return fetch(request).then((response) => {
-    if (!response.ok) return response;
-    return caches.open(CACHE_NAME)
-      .then((cache) => cache.put("/index.html", response.clone()))
-      .then(() => response);
-  }).catch(() => caches.match("/index.html").then((cached) => cached || Response.error()));
+function serveNavigation(event, request) {
+  return caches.open(CACHE_NAME).then((cache) => cache.match("/index.html").then((cached) => {
+    const actualizar = fetch(request).then((response) => {
+      if (!response.ok) return cached || response;
+      return cache.put("/index.html", response.clone()).then(() => response);
+    }).catch(() => cached || Response.error());
+    if (cached) {
+      event.waitUntil(actualizar.catch(() => {}));
+      return cached;
+    }
+    return actualizar;
+  }));
 }
 
 self.addEventListener("fetch", (event) => {
@@ -84,11 +93,11 @@ self.addEventListener("fetch", (event) => {
       request.headers.has("Authorization") || url.pathname.startsWith("/api/")) return;
 
   if (request.mode === "navigate" && (url.pathname === "/" || url.pathname === "/index.html")) {
-    event.respondWith(serveNavigation(request));
+    event.respondWith(serveNavigation(event, request));
     return;
   }
 
   if (SHELL_PATHS.has(url.pathname) && url.pathname !== "/" && url.pathname !== "/index.html") {
-    event.respondWith(serveShellAsset(request));
+    event.respondWith(serveShellAsset(event, request));
   }
 });

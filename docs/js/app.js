@@ -6,6 +6,8 @@
   var TOKEN = "carta-sesion";
   var USUARIO = "carta-usuario";
   var MIS_LLAVES = "carta-mis-llaves";
+  var SOBRES_CACHE = "carta-sobres";
+  var MUSICA_SRC = "assets/musica.mp3?v=6";
   var $app = document.getElementById("app");
   var $nav = document.getElementById("nav");
   var offset = 0;
@@ -26,29 +28,64 @@
 
   function api(path, opts) {
     opts = opts || {};
-    var headers = { "Content-Type": "application/json" };
-    if (sesion()) headers.Authorization = "Bearer " + sesion();
-    return fetch(API + path, {
-      method: opts.method || "GET",
-      headers: headers,
-      body: opts.body ? JSON.stringify(opts.body) : undefined,
-      cache: "no-store"
-    }).then(function (r) {
-      return r.json().catch(function () { return null; }).then(function (data) {
-        if (!r.ok) {
-          if (r.status === 401) {
-            localStorage.removeItem(TOKEN);
-            localStorage.removeItem(USUARIO);
-            soyAdmin = false;
+    var method = opts.method || "GET";
+    var intentos = method === "GET" ? 3 : 1;
+    function esperar(n) {
+      return new Promise(function (ok) { setTimeout(ok, 700 * (n + 1)); });
+    }
+    function una(n) {
+      var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+      var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 12000) : null;
+      var headers = { "Content-Type": "application/json" };
+      if (sesion()) headers.Authorization = "Bearer " + sesion();
+      return fetch(API + path, {
+        method: method,
+        headers: headers,
+        body: opts.body ? JSON.stringify(opts.body) : undefined,
+        cache: "no-store",
+        signal: ctrl ? ctrl.signal : undefined
+      }).then(function (r) {
+        if (timer) clearTimeout(timer);
+        return r.json().catch(function () { return null; }).then(function (data) {
+          if (!r.ok) {
+            if (r.status === 401) {
+              localStorage.removeItem(TOKEN);
+              localStorage.removeItem(USUARIO);
+              soyAdmin = false;
+            }
+            var e = new Error((data && data.error) || ("http_" + r.status));
+            e.status = r.status;
+            e.data = data;
+            if (r.status >= 500 && n + 1 < intentos) return esperar(n).then(function () { return una(n + 1); });
+            throw e;
           }
-          var e = new Error((data && data.error) || ("http_" + r.status));
-          e.status = r.status;
-          e.data = data;
-          throw e;
-        }
-        return data;
+          return data;
+        });
+      }, function (err) {
+        if (timer) clearTimeout(timer);
+        if (n + 1 < intentos) return esperar(n).then(function () { return una(n + 1); });
+        var red = new Error("Failed to fetch");
+        red.cause = err;
+        throw red;
       });
-    });
+    }
+    return una(0);
+  }
+
+  function guardarSobres(sobres) {
+    try { localStorage.setItem(SOBRES_CACHE, JSON.stringify(sobres)); } catch (e) {}
+  }
+  function leerSobres() {
+    try {
+      var guardados = JSON.parse(localStorage.getItem(SOBRES_CACHE) || "null");
+      if (Array.isArray(guardados)) return guardados;
+    } catch (e) {}
+    return null;
+  }
+  function asegurarMusica() {
+    var audio = document.getElementById("musica");
+    if (audio && !audio.getAttribute("src")) audio.src = MUSICA_SRC;
+    return audio;
   }
 
   function sincronizarReloj() {
@@ -215,56 +252,74 @@
         '</section>';
       return Promise.resolve();
     }
-    return pintarSobres(api("/api/sobres"), rutaGen);
+    return cargarSobres(rutaGen);
   }
 
-  function pintarSobres(sobresP, gen) {
-    return sobresP.then(function (sobres) {
-      if (gen !== rutaGen) return;
-      if (!sobres.length) {
-        $app.innerHTML =
-          '<section class="pantalla">' +
-          '<span class="corazon">♥</span>' +
-          '<p class="kicker">con amor</p><h1>Para ti</h1>' +
-          '<p class="sub">Todavía no tienes sobres.</p>' +
-          '<div class="acciones"><a class="btn" href="#/escribir">Crear tu primer sobre</a></div>' +
-          '<p class="ayuda-enlace"><a href="#/ayuda">¿Cómo funciona?</a></p></section>';
-        return;
-      }
-      var orden = sobres.slice().sort(function () { return Math.random() - 0.5; });
-      var futuras = sobres.filter(function (s) { return !s.abierta; });
-      futuras.sort(function (a, b) { return new Date(a.abre_en) - new Date(b.abre_en); });
-      var abreEn = futuras.length ? futuras[0].abre_en : null;
-      var yaTodas = sobres.every(function (s) { return s.abierta; });
-      var cuentaHtml = abreEn
-        ? '<p class="sub">Esta cuenta atrás es de la carta que se abre más pronto.</p><p class="cuando">Se abre en</p><div class="cuenta" id="cuenta"></div>'
-        : (yaTodas
-            ? '<p class="sub">Todas tus cartas ya se pueden abrir.</p>'
-            : '<p class="sub">No hay cartas pendientes de apertura.</p>');
+  function pintarSobres(sobres, gen, sinRed) {
+    if (gen !== rutaGen) return;
+    if (limpiar) { limpiar(); limpiar = null; }
+    var aviso = sinRed
+      ? '<p class="pista">La conexión se cortó. Estos son los sobres de la última vez que se pudo cargar.</p>'
+      : "";
+    if (!sobres.length) {
       $app.innerHTML =
         '<section class="pantalla">' +
+        aviso +
         '<span class="corazon">♥</span>' +
         '<p class="kicker">con amor</p><h1>Para ti</h1>' +
-        cuentaHtml +
-        '<div class="sobres">' +
-        orden.map(function (s) {
-          return htmlSobre(s, !!s.abierta, true);
-        }).join("") +
-        '</div><p class="ayuda-enlace"><a href="#/ayuda">¿Cómo funciona?</a></p></section>';
-      engancharSobres($app);
-      if (!abreEn) return;
-      var el = document.getElementById("cuenta");
-      limpiar = cuenta(el, abreEn, function () {
-        var nodos = $app.querySelectorAll(".sobre");
-        for (var i = 0; i < nodos.length; i++) {
-          nodos[i].classList.add("abierto");
-          var small = nodos[i].querySelector("small");
-          if (small) small.textContent = "Ábrela";
-        }
-      });
+        '<p class="sub">Todavía no tienes sobres.</p>' +
+        '<div class="acciones"><a class="btn" href="#/escribir">Crear tu primer sobre</a></div>' +
+        '<p class="ayuda-enlace"><a href="#/ayuda">¿Cómo funciona?</a></p></section>';
+      return;
+    }
+    var orden = sobres.slice().sort(function () { return Math.random() - 0.5; });
+    var futuras = sobres.filter(function (s) { return !s.abierta; });
+    futuras.sort(function (a, b) { return new Date(a.abre_en) - new Date(b.abre_en); });
+    var abreEn = futuras.length ? futuras[0].abre_en : null;
+    var yaTodas = sobres.every(function (s) { return s.abierta; });
+    var cuentaHtml = abreEn
+      ? '<p class="sub">Esta cuenta atrás es de la carta que se abre más pronto.</p><p class="cuando">Se abre en</p><div class="cuenta" id="cuenta"></div>'
+      : (yaTodas
+          ? '<p class="sub">Todas tus cartas ya se pueden abrir.</p>'
+          : '<p class="sub">No hay cartas pendientes de apertura.</p>');
+    $app.innerHTML =
+      '<section class="pantalla">' +
+      aviso +
+      '<span class="corazon">♥</span>' +
+      '<p class="kicker">con amor</p><h1>Para ti</h1>' +
+      cuentaHtml +
+      '<div class="sobres">' +
+      orden.map(function (s) {
+        return htmlSobre(s, !!s.abierta, true);
+      }).join("") +
+      '</div><p class="ayuda-enlace"><a href="#/ayuda">¿Cómo funciona?</a></p></section>';
+    engancharSobres($app);
+    if (!abreEn) return;
+    var el = document.getElementById("cuenta");
+    limpiar = cuenta(el, abreEn, function () {
+      var nodos = $app.querySelectorAll(".sobre");
+      for (var i = 0; i < nodos.length; i++) {
+        nodos[i].classList.add("abierto");
+        var small = nodos[i].querySelector("small");
+        if (small) small.textContent = "Ábrela";
+      }
+    });
+  }
+
+  function cargarSobres(gen) {
+    var cache = leerSobres();
+    if (cache) pintarSobres(cache, gen, false);
+    return api("/api/sobres").then(function (sobres) {
+      guardarSobres(sobres);
+      pintarSobres(sobres, gen, false);
     }).catch(function (e) {
       if (gen !== rutaGen) return;
-      if (e.status === 401) { location.hash = "#/entrar"; return; }
+      if (e && e.status === 401) {
+        try { localStorage.removeItem(SOBRES_CACHE); } catch (x) {}
+        location.hash = "#/entrar";
+        return;
+      }
+      if (cache) { pintarSobres(cache, gen, true); return; }
       throw e;
     });
   }
@@ -423,9 +478,11 @@
       var fotosPromesas = [];
       for (var n = 0; n < (m.fotos || 0); n++) {
         fotosPromesas.push(api("/api/cartas/" + encodeURIComponent(id) + "/fotos/" + n)
-          .then(function (p) { return Caja.descifrarTexto(llave, p); }));
+          .then(function (p) { return Caja.descifrarTexto(llave, p); })
+          .catch(function () { return ""; }));
       }
       return Promise.all(fotosPromesas).then(function (fotos) {
+        fotos = fotos.filter(Boolean);
         if (!vistaPrevia) sessionStorage.setItem("llave-" + id, llave);
         $nav.hidden = true;
         document.body.classList.add("leyendo");
@@ -457,7 +514,7 @@
         if (btnCarta && audioCarta) {
           pintarMusica();
           btnCarta.addEventListener("click", function () {
-            if (audioCarta.paused) audioCarta.play().then(pintarMusica).catch(function () {});
+            if (audioCarta.paused) { asegurarMusica(); audioCarta.play().then(pintarMusica).catch(function () {}); }
             else { audioCarta.pause(); pintarMusica(); }
             var fijo = document.getElementById("btn-musica");
             if (fijo) fijo.textContent = audioCarta.paused ? "♪" : "❚❚";
@@ -975,7 +1032,7 @@
       renderNav();
       sincronizarReloj().catch(function () {});
       yoP.then(function () { if (gen === rutaGen) renderNav(); });
-      return pintarSobres(api("/api/sobres"), gen).catch(function (e) {
+      return cargarSobres(gen).catch(function (e) {
         if (gen !== rutaGen) return;
         $app.innerHTML = errorHTML(e);
       });
@@ -1008,7 +1065,7 @@
   var audio = document.getElementById("musica");
   var btnMusica = document.getElementById("btn-musica");
   btnMusica.addEventListener("click", function () {
-    if (audio.paused) { audio.play().catch(function () {}); btnMusica.textContent = "❚❚"; }
+    if (audio.paused) { asegurarMusica(); audio.play().catch(function () {}); btnMusica.textContent = "❚❚"; }
     else { audio.pause(); btnMusica.textContent = "♪"; }
   });
 
