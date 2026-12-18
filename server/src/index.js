@@ -1,6 +1,7 @@
 import express from "express";
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
+import helmet from "helmet";
 import { fileURLToPath } from "node:url";
 import { pool, initDb } from "./db.js";
 import { bootstrap } from "./bootstrap.js";
@@ -18,6 +19,12 @@ const MAX_FOTOS = 4;
 app.disable("x-powered-by");
 // Railway pone un solo proxy delante. Con 1, req.ip es la del cliente, no la del proxy.
 app.set("trust proxy", 1);
+
+app.use(helmet({
+  contentSecurityPolicy: false,
+  crossOriginEmbedderPolicy: false
+}));
+
 app.use(express.json({ limit: "8mb" }));
 
 // CORS: solo las webs públicas permitidas. No usa cookies: el token va en Authorization.
@@ -78,34 +85,44 @@ async function usuarioOpcional(req) {
   return rows[0] ? rows[0].usuario_id : null;
 }
 
-// Tope por IP y por usuario, en memoria (vale con una sola instancia).
-const intentos = new Map();
+// Rate-limiting persistente con PostgreSQL (sobrevive reinicios y varias instancias)
 const TOPE_INTENTOS = 5;
-const BLOQUEO_MS = 15 * 60 * 1000;
 
-function limitado(clave) {
-  const reg = intentos.get(clave);
-  return !!(reg && Date.now() < reg.hasta);
+async function limitado(clave) {
+  const { rows } = await pool.query(
+    `select count(*)::int as n from intentos_auth
+     where clave = $1 and creado > now() - interval '15 minutes'`,
+    [clave]
+  );
+  return rows[0].n >= TOPE_INTENTOS;
 }
-function anotar(clave) {
-  const reg = intentos.get(clave) || { n: 0, hasta: 0 };
-  reg.n += 1;
-  if (reg.n >= TOPE_INTENTOS) {
-    reg.hasta = Date.now() + BLOQUEO_MS;
-    reg.n = 0;
+
+async function anotar(clave) {
+  await pool.query("insert into intentos_auth (clave) values ($1)", [clave]);
+  if (Math.random() < 0.05) {
+    await pool.query("delete from intentos_auth where creado < now() - interval '1 day'");
   }
-  intentos.set(clave, reg);
 }
 
 // ---------- Públicas ----------
 
 app.get("/api/health", (req, res) => res.json({ ok: true }));
 
-app.get("/api/hora", (req, res) => {
-  res.json({ ahora: new Date().toISOString(), abre_en: APERTURA_ISO() });
-});
-
-function APERTURA_ISO() { return "2027-01-01T05:00:00.000Z"; }
+// Devuelve la hora del servidor y, si hay sesión, la fecha de apertura más cercana del usuario
+app.get("/api/hora", wrap(async (req, res) => {
+  const ahora = new Date().toISOString();
+  const uid = await usuarioOpcional(req);
+  let abre_en = null;
+  if (uid) {
+    const { rows } = await pool.query(
+      `select min(abre_en) as proxima from cartas
+       where usuario_id = $1 and abre_en > now()`,
+      [uid]
+    );
+    if (rows[0]?.proxima) abre_en = rows[0].proxima;
+  }
+  res.json({ ahora, abre_en });
+}));
 
 app.get("/api/sobres", auth, wrap(async (req, res) => {
   const { rows } = await pool.query(
@@ -161,17 +178,16 @@ app.post("/api/login", wrap(async (req, res) => {
   const clave = String(req.body?.clave || "").slice(0, 200);
   const claves = [`login:ip:${req.ip}`];
   if (usuario) claves.push(`login:user:${usuario}`);
-  if (claves.some(limitado)) return res.status(429).json({ error: "espera" });
+  if (await Promise.all(claves.map(limitado)).then(r => r.some(Boolean))) return res.status(429).json({ error: "espera" });
 
   const { rows } = await pool.query("select id, usuario, clave_hash from usuarios where usuario = $1", [usuario]);
   const ok = rows[0] && (await bcrypt.compare(clave, rows[0].clave_hash));
   if (!ok) {
     // Solo se guarda la hora del intento fallido: ni usuario, ni IP, ni contraseña.
     await pool.query("insert into intentos_login default values");
-    claves.forEach(anotar);
+    await Promise.all(claves.map(anotar));
     return res.status(401).json({ error: "datos" });
   }
-  if (usuario) intentos.delete(`login:user:${usuario}`);
   const token = crypto.randomBytes(32).toString("base64url");
   await pool.query(
     `insert into sesiones (hash, usuario_id, expira) values ($1, $2, now() + interval '${DURACION_SESION}')`,
@@ -187,8 +203,8 @@ app.post("/api/registro", wrap(async (req, res) => {
   if (clave.length < 8 || clave.length > 200) return res.status(400).json({ error: "corta" });
 
   const claves = [`reg:ip:${req.ip}`, `reg:user:${usuario}`];
-  if (claves.some(limitado)) return res.status(429).json({ error: "espera" });
-  claves.forEach(anotar);
+  if (await Promise.all(claves.map(limitado)).then(r => r.some(Boolean))) return res.status(429).json({ error: "espera" });
+  await Promise.all(claves.map(anotar));
 
   const claveHash = await bcrypt.hash(clave, 12);
   try {
@@ -265,10 +281,9 @@ app.get("/api/panel", auth, wrap(async (req, res) => {
   )).rows[0];
   const LIMITE_BYTES = 500 * 1024 * 1024;
   const bytes = Number(e.bytes);
-  const dias = Math.max(0, Math.floor((Date.parse(APERTURA_ISO()) - Date.now()) / 86400000));
   res.json({
     cartas: { total: c.total, sobres: c.sobres, libres: c.libres, fotos, creadasHoy: c.hoy, creadasSemana: c.semana },
-    aperturas: { abiertas: c.abiertas, pendientes: c.pendientes, diasParaApertura: dias, fechaApertura: APERTURA_ISO() },
+    aperturas: { abiertas: c.abiertas, pendientes: c.pendientes },
     espacio: { bytesBase: bytes, limiteVolumenMB: 500, porcentajeVolumen: Number((bytes / LIMITE_BYTES * 100).toFixed(1)) },
     seguridad: { intentosFallidos24h: s.fallidos, sesionesActivas: s.activas },
     generado: new Date().toISOString()
@@ -294,11 +309,9 @@ app.post("/api/cartas", auth, wrap(async (req, res) => {
   if (fotos.length > MAX_FOTOS || !fotos.every(esPack)) return res.status(400).json({ error: "fotos" });
   const whatsappRaw = String(req.body?.whatsapp || "").replace(/\D/g, "");
   if (whatsappRaw && (whatsappRaw.length < 8 || whatsappRaw.length > 15)) return res.status(400).json({ error: "whatsapp" });
-  let abreEn = new Date();
-  if (req.body?.abre_en) {
-    abreEn = new Date(req.body.abre_en);
-    if (Number.isNaN(abreEn.getTime())) return res.status(400).json({ error: "fecha" });
-  }
+  if (!req.body?.abre_en) return res.status(400).json({ error: "fecha" });
+  const abreEn = new Date(req.body.abre_en);
+  if (Number.isNaN(abreEn.getTime())) return res.status(400).json({ error: "fecha" });
   const id = crypto.randomBytes(9).toString("base64url");
 
   const client = await pool.connect();

@@ -226,34 +226,36 @@
             '<p class="ayuda-enlace"><a href="#/ayuda">¿Cómo funciona?</a></p></section>';
           return;
         }
-        var ya = new Date(h.abre_en).getTime() <= ahora();
         var orden = sobres.slice().sort(function () { return Math.random() - 0.5; });
+        var tieneProxima = !!(h && h.abre_en);
+        var yaTodas = sobres.every(function (s) { return s.abierta; });
+        var cuentaHtml = tieneProxima
+          ? '<p class="sub">Esta cuenta atrás es de la carta que se abre más pronto.</p><p class="cuando">Se abre en</p><div class="cuenta" id="cuenta"></div>'
+          : (yaTodas
+              ? '<p class="sub">Todas tus cartas ya se pueden abrir.</p>'
+              : '<p class="sub">No hay cartas pendientes de apertura.</p>');
         $app.innerHTML =
           '<section class="pantalla">' +
           '<span class="corazon">♥</span>' +
           '<p class="kicker">con amor</p><h1>Para ti</h1>' +
-          '<p class="sub">Estos sobres se abren a medianoche del 31 de diciembre de 2026, hora de Cuba.</p>' +
-          '<p class="cuando">La puedes abrir en</p>' +
-          '<div class="cuenta" id="cuenta"></div>' +
+          cuentaHtml +
           '<div class="sobres">' +
           orden.map(function (s) {
-            return htmlSobre(s, ya || s.abierta, true);
+            return htmlSobre(s, !!s.abierta, true);
           }).join("") +
           '</div><p class="ayuda-enlace"><a href="#/ayuda">¿Cómo funciona?</a></p></section>';
         engancharSobres($app);
-        var el = document.getElementById("cuenta");
-        if (ya) {
-          el.innerHTML = '<p class="sub">Ya se pueden abrir</p>';
-          return;
+        if (tieneProxima) {
+          var el = document.getElementById("cuenta");
+          limpiar = cuenta(el, h.abre_en, function () {
+            var nodos = $app.querySelectorAll(".sobre");
+            for (var i = 0; i < nodos.length; i++) {
+              nodos[i].classList.add("abierto");
+              var small = nodos[i].querySelector("small");
+              if (small) small.textContent = "Ábrela";
+            }
+          });
         }
-        limpiar = cuenta(el, h.abre_en, function () {
-          var nodos = $app.querySelectorAll(".sobre");
-          for (var i = 0; i < nodos.length; i++) {
-            nodos[i].classList.add("abierto");
-            var small = nodos[i].querySelector("small");
-            if (small) small.textContent = "Ábrela";
-          }
-        });
       }).catch(function (e) {
         if (e.status === 401) { location.hash = "#/entrar"; return; }
         throw e;
@@ -574,8 +576,8 @@
       '<label>Llave<div class="fila"><input name="llave" minlength="8" maxlength="80" required>' +
       '<button type="button" class="sec" id="gen">Generar</button></div></label>' +
       '<p class="pista">La llave no se guarda en el servidor. Mándasela tú a la persona por separado.</p>' +
-      '<label>Abrir el (hora de Cuba)<input type="datetime-local" name="abrir"></label>' +
-      '<div class="fila"><button type="button" class="sec" id="defecto">Medianoche 31 dic 2026</button></div>' +
+      '<label>Abrir el (hora de Cuba)<input type="datetime-local" name="abrir" required></label>' +
+      '<p class="pista">Debes elegir la fecha y hora en que se podrá abrir la carta.</p>' +
       '<button type="button" class="btn sec" id="ver-preview" aria-expanded="false">Ver vista previa</button>' +
       '<div id="editor-preview" class="editor-preview" hidden></div>' +
       '<p class="fallo" id="err" hidden></p><button type="submit">Crear carta</button></form>' +
@@ -627,17 +629,8 @@
     form.addEventListener("input", pintarPreview);
     document.querySelector('[name=fotos]').addEventListener("change", pintarPreview);
     limpiar = liberarPreview;
-    function pintarFecha() {
-      var inp = document.querySelector('[name=abrir]');
-      if (!inp.value) inp.value = "2026-12-31T00:00";
-    }
-    pintarFecha();
     document.getElementById("gen").addEventListener("click", function () {
       document.querySelector('[name=llave]').value = Caja.generarLlave();
-    });
-    document.getElementById("defecto").addEventListener("click", function () {
-      document.querySelector('[name=abrir]').value = "2026-12-31T00:00";
-      pintarPreview();
     });
     document.querySelector('[name=fotos]').addEventListener("change", function (ev) {
       var nota = document.getElementById("fotos-nota");
@@ -653,7 +646,8 @@
       err.hidden = true;
       var llave = Caja.normalizarLlave(f.llave.value);
       if (llave.length < 8) { err.textContent = "La llave debe tener al menos 8 caracteres."; err.hidden = false; return; }
-      var abrir = cubaAISO(f.abrir.value) || new Date("2026-12-31T05:00:00.000Z").toISOString();
+      var abrir = cubaAISO(f.abrir.value);
+      if (!abrir) { err.textContent = "Debes elegir la fecha y hora de apertura."; err.hidden = false; return; }
       var archivos = Array.prototype.slice.call(f.fotos.files || []).slice(0, 4);
       var texto = f.texto.value.trim();
       if (!texto) { err.textContent = "Escribe algo."; err.hidden = false; return; }
@@ -881,7 +875,6 @@
         '<div class="cuenta">' +
         celda(aperturas.abiertas, "abiertas") +
         celda(aperturas.pendientes, "en espera") +
-        celda(aperturas.diasParaApertura, "días restantes") +
         celda(seguridad.sesionesActivas, "sesiones") +
         celda(seguridad.intentosFallidos24h, "fallos") +
         "</div>" +
@@ -917,7 +910,7 @@
       '<h2>1. Crea tu cuenta y escribe</h2>' +
       '<p class="sub">Para crear una carta, inicia sesión o regístrate con un nombre de usuario y una contraseña. En “Escribir” indica para quién es, redacta el mensaje y, si quieres, añade hasta cuatro fotos. Puedes usar “Ver vista previa” para comprobar cómo quedará; solo se muestra en tu dispositivo. Las fotos se reducen y se cifran aquí antes de enviarse.</p>' +
       '<h2>2. Elige la llave y la fecha</h2>' +
-      '<p class="sub">Escribe una llave secreta de al menos 8 caracteres o genera una automáticamente. Elige cuándo se podrá abrir: la fecha y hora se interpretan en la zona horaria de Cuba. De forma predeterminada, la carta se programa para la medianoche del 31 de diciembre de 2026.</p>' +
+      '<p class="sub">Escribe una llave secreta de al menos 8 caracteres o genera una automáticamente. Elige cuándo se podrá abrir: la fecha y hora se interpretan en la zona horaria de Cuba. Debes elegir obligatoriamente la fecha y hora de apertura (hora de Cuba).</p>' +
       '<p class="sub">La llave es imprescindible para leer la carta y no se envía al servidor. Guárdala y compártela con cuidado; si la pierdes, no hay una opción para recuperarla. En el dispositivo donde creaste la carta puede quedar guardada para permitirte verla antes de la fecha.</p>' +
       '<h2>3. Comparte el enlace</h2>' +
       '<p class="sub">Cuando termine de crearse, copia el enlace y envíaselo a la persona. Copia la llave y envíasela por separado, preferiblemente por otro medio. El enlace por sí solo no permite leer el contenido.</p>' +
