@@ -1,7 +1,7 @@
 "use strict";
 
 const CACHE_PREFIX = "carta-para-ti-shell-";
-const CACHE_NAME = CACHE_PREFIX + "v1";
+const CACHE_NAME = CACHE_PREFIX + "v2";
 const REVALIDATE_AFTER_MS = 5 * 60 * 1000;
 const SHELL_URLS = [
   "/",
