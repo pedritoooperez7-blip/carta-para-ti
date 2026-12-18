@@ -8,6 +8,7 @@
 <meta name="description" content="Escribe cartas personales con fotos, protégelas con una llave y compártelas para que esa persona las abra cuando llegue el momento." />
 <title>Para ti | Escribe y comparte cartas personales</title>
 <link rel="canonical" href="https://carta-para-ti-web-production.up.railway.app/" />
+<link rel="preconnect" href="https://carta-para-ti-production.up.railway.app" crossorigin />
 <meta property="og:type" content="website" />
 <meta property="og:title" content="Para ti | Escribe y comparte cartas personales" />
 <meta property="og:description" content="Escribe cartas personales con fotos, protégelas con una llave y compártelas para que esa persona las abra cuando llegue el momento." />
@@ -17,24 +18,28 @@
 <meta name="twitter:title" content="Para ti | Escribe y comparte cartas personales" />
 <meta name="twitter:description" content="Escribe cartas personales con fotos, protégelas con una llave y compártelas para que esa persona las abra cuando llegue el momento." />
 <meta name="twitter:image" content="https://carta-para-ti-web-production.up.railway.app/assets/og-image.png" />
-<link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
-<link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
-<link rel="manifest" href="assets/site.webmanifest" />
-<link rel="stylesheet" href="css/app.css?v=7" />
+<link rel="icon" href="assets/favicon.svg?v=8" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=8" />
+<link rel="manifest" href="assets/site.webmanifest?v=8" />
+<link rel="stylesheet" href="css/app.css?v=8" />
 </head>
 <body>
+<div class="red-estado">
+  <span id="network-status" class="estado-red" role="status" aria-live="polite" hidden></span>
+  <button id="btn-ahorro" class="btn-ahorro" type="button" aria-pressed="false">Activar ahorro</button>
+</div>
 <main id="app" class="app" aria-live="polite"></main>
 <nav id="nav" class="nav" hidden></nav>
 <audio id="musica" loop preload="none"></audio>
 <button id="btn-reporte" class="reporte" type="button" aria-label="Reportar un problema">!</button>
 <button id="btn-musica" class="musica" type="button" aria-label="Activar música">♪</button>
-<script src="js/config.js?v=7"></script>
-<script src="js/caja.js?v=7"></script>
-<script src="js/app.js?v=7"></script>
+<script src="js/config.js?v=8"></script>
+<script src="js/caja.js?v=8"></script>
+<script src="js/app.js?v=8"></script>
 <script>
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", function () {
-    navigator.serviceWorker.register("/service-worker.js").catch(function (error) {
+    navigator.serviceWorker.register("/service-worker.js?v=8").catch(function (error) {
       console.error("No se pudo activar la caché sin conexión.", error);
     });
   });

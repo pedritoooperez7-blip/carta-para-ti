@@ -1,26 +1,32 @@
 "use strict";
 
 const CACHE_PREFIX = "carta-para-ti-shell-";
-const CACHE_NAME = CACHE_PREFIX + "v7";
-const MUSIC_CACHE = "carta-para-ti-music-v1";
+const CACHE_NAME = CACHE_PREFIX + "v8";
+const MUSIC_CACHE = "carta-para-ti-music-v2";
+const API_CACHE_PREFIX = "carta-para-ti-sobres-v1-";
+const API_CACHE_TTL_MS = 5 * 60 * 1000;
+const API_ORIGIN = "https://carta-para-ti-production.up.railway.app";
 const REVALIDATE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+// Reserva de esquema para una futura cola IndexedDB + Background Sync.
+const PENDING_ACTIONS_DB = "carta-para-ti-pending-actions";
+const PENDING_ACTIONS_STORE = "acciones";
 const SHELL_URLS = [
   "/",
   "/index.html",
-  "/css/app.css",
-  "/js/config.js",
-  "/js/caja.js",
-  "/js/app.js",
-  "/assets/favicon.svg",
-  "/assets/apple-touch-icon.png",
-  "/assets/icon-192.png",
-  "/assets/icon-512.png",
-  "/assets/site.webmanifest",
-  "/assets/fonts/cormorant-garamond-latin.woff2",
-  "/assets/fonts/cormorant-garamond-italic-latin.woff2",
-  "/assets/fonts/great-vibes-latin.woff2"
+  "/css/app.css?v=8",
+  "/js/config.js?v=8",
+  "/js/caja.js?v=8",
+  "/js/app.js?v=8",
+  "/assets/favicon.svg?v=8",
+  "/assets/apple-touch-icon.png?v=8",
+  "/assets/icon-192.png?v=8",
+  "/assets/icon-512.png?v=8",
+  "/assets/site.webmanifest?v=8",
+  "/assets/fonts/cormorant-garamond-latin.woff2?v=8",
+  "/assets/fonts/cormorant-garamond-italic-latin.woff2?v=8",
+  "/assets/fonts/great-vibes-latin.woff2?v=8"
 ];
-const SHELL_PATHS = new Set(SHELL_URLS);
+const SHELL_PATHS = new Set(SHELL_URLS.map((path) => new URL(path, self.location.origin).pathname));
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -104,11 +110,66 @@ function serveMusic(event, request) {
   );
 }
 
+function nombreCacheSobres(request) {
+  const authorization = request.headers.get("Authorization");
+  if (!authorization || !self.crypto || !self.crypto.subtle || typeof TextEncoder !== "function") {
+    return Promise.resolve(null);
+  }
+  return self.crypto.subtle.digest("SHA-256", new TextEncoder().encode(authorization))
+    .then((digest) => {
+      const bytes = new Uint8Array(digest);
+      const hash = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+      return API_CACHE_PREFIX + hash;
+    });
+}
+
+function serveApiSobres(event, request) {
+  return nombreCacheSobres(request).then((cacheName) => {
+    if (!cacheName) return fetch(request);
+    return caches.open(cacheName).then((cache) => cache.match(request).then((cached) => {
+      const actualizar = fetch(request).then((response) => {
+        if (response.status === 401) {
+          return cache.delete(request).then(() => response, () => response);
+        }
+        if (!response.ok) return cached && response.status >= 500 ? cached : response;
+        return cacheResponse(cache, request, response).then(() => response, () => response);
+      }).catch(() => cached || Response.error());
+
+      if (cached) {
+        const cachedAt = Number(cached.headers.get("X-SW-Cached-At"));
+        const isFresh = Number.isFinite(cachedAt) && Date.now() - cachedAt < API_CACHE_TTL_MS;
+        if (isFresh) {
+          event.waitUntil(actualizar.then(() => {}));
+          return cached;
+        }
+      }
+      return actualizar;
+    }));
+  });
+}
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "CLEAR_PRIVATE_CACHES") {
+    event.waitUntil(caches.keys().then((names) => Promise.all(names
+      .filter((name) => name.startsWith(API_CACHE_PREFIX))
+      .map((name) => caches.delete(name)))));
+  }
+});
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== "GET" || url.origin !== self.location.origin ||
-      request.headers.has("Authorization") || url.pathname.startsWith("/api/")) return;
+  if (request.method !== "GET") return;
+
+  if (url.pathname === "/api/sobres" &&
+      (url.origin === self.location.origin || url.origin === API_ORIGIN) &&
+      request.headers.has("Authorization")) {
+    event.respondWith(serveApiSobres(event, request));
+    return;
+  }
+
+  if (url.origin !== self.location.origin || request.headers.has("Authorization") ||
+      url.pathname.startsWith("/api/")) return;
 
   if (request.mode === "navigate" && (url.pathname === "/" || url.pathname === "/index.html")) {
     event.respondWith(serveNavigation(event, request));

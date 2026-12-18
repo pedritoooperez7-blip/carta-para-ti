@@ -7,13 +7,17 @@
   var USUARIO = "carta-usuario";
   var MIS_LLAVES = "carta-mis-llaves";
   var SOBRES_CACHE = "carta-sobres";
-  var MUSICA_SRC = "assets/musica.mp3?v=7";
+  var AHORRO_PREFERENCIA = "carta-ahorro-manual";
+  var MUSICA_PREFERENCIA = "carta-musica-desactivada";
+  var MUSICA_SRC = "assets/musica.mp3?v=8";
   var $app = document.getElementById("app");
   var $nav = document.getElementById("nav");
   var offset = 0;
   var limpiar = null;
   var soyAdmin = null;
   var rutaGen = 0;
+  var musicaPendiente = false;
+  var modoAhorro = false;
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -34,6 +38,9 @@
       return new Promise(function (ok) { setTimeout(ok, 700 * (n + 1)); });
     }
     function una(n) {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        return Promise.reject(new Error("Failed to fetch"));
+      }
       var ctrl = typeof AbortController === "function" ? new AbortController() : null;
       var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 12000) : null;
       var headers = { "Content-Type": "application/json" };
@@ -51,6 +58,8 @@
             if (r.status === 401) {
               localStorage.removeItem(TOKEN);
               localStorage.removeItem(USUARIO);
+              try { localStorage.removeItem(SOBRES_CACHE); } catch (e) {}
+              limpiarCachePrivadaSW();
               soyAdmin = false;
             }
             var e = new Error((data && data.error) || ("http_" + r.status));
@@ -72,17 +81,133 @@
     return una(0);
   }
 
+  function limpiarCachePrivadaSW() {
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.controller.postMessage({ type: "CLEAR_PRIVATE_CACHES" });
+    }
+  }
+
+  function preferenciaMusicaDesactivada() {
+    try { return localStorage.getItem(MUSICA_PREFERENCIA) === "1"; }
+    catch (e) { return false; }
+  }
+
+  function guardarPreferenciaMusica(desactivada) {
+    try { localStorage.setItem(MUSICA_PREFERENCIA, desactivada ? "1" : "0"); }
+    catch (e) {}
+  }
+
+  function limitarSobres(sobres) {
+    var copia = Array.isArray(sobres) ? sobres.slice(0, 400) : [];
+    var serializado = JSON.stringify(copia);
+    while (copia.length && serializado.length > 400000) {
+      copia.pop();
+      serializado = JSON.stringify(copia);
+    }
+    return copia;
+  }
   function guardarSobres(sobres) {
-    try { localStorage.setItem(SOBRES_CACHE, JSON.stringify(sobres)); } catch (e) {}
+    var copia = limitarSobres(sobres);
+    var serializado = JSON.stringify(copia);
+    try { localStorage.setItem(SOBRES_CACHE, serializado); } catch (e) {}
   }
   function leerSobres() {
     try {
-      var guardados = JSON.parse(localStorage.getItem(SOBRES_CACHE) || "null");
-      if (Array.isArray(guardados)) return guardados;
-    } catch (e) {}
+      var serializado = localStorage.getItem(SOBRES_CACHE);
+      if (!serializado) return null;
+      var guardados = JSON.parse(serializado);
+      if (Array.isArray(guardados)) {
+        var limitados = limitarSobres(guardados);
+        if (limitados.length !== guardados.length || JSON.stringify(limitados).length !== serializado.length) {
+          guardarSobres(limitados);
+        }
+        return limitados;
+      }
+      localStorage.removeItem(SOBRES_CACHE);
+    } catch (e) {
+      try { localStorage.removeItem(SOBRES_CACHE); } catch (x) {}
+    }
     return null;
   }
-  var musicaPendiente = false;
+
+  function calidadConexion() {
+    var conexion = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    var efectiva = conexion && String(conexion.effectiveType || "").toLowerCase();
+    var lenta = efectiva === "slow-2g" || efectiva === "2g" || efectiva === "3g";
+    if (conexion && typeof conexion.downlink === "number" && conexion.downlink < 1) lenta = true;
+    return {
+      offline: navigator.onLine === false,
+      lenta: !!lenta,
+      saveData: !!(conexion && conexion.saveData)
+    };
+  }
+
+  function guardarPreferenciaAhorro(valor) {
+    try { localStorage.setItem(AHORRO_PREFERENCIA, valor); }
+    catch (e) {}
+  }
+
+  function actualizarEstadoRed() {
+    var anterior = modoAhorro;
+    var calidad = calidadConexion();
+    var preferencia = null;
+    try { preferencia = localStorage.getItem(AHORRO_PREFERENCIA); }
+    catch (e) {}
+    var automatico = calidad.offline || calidad.lenta || calidad.saveData;
+    modoAhorro = preferencia === "on" || (preferencia !== "off" && automatico);
+    document.body.classList.toggle("modo-ahorro", modoAhorro);
+
+    var estado = document.getElementById("network-status");
+    var boton = document.getElementById("btn-ahorro");
+    if (estado) {
+      estado.textContent = calidad.offline
+        ? "Sin conexión"
+        : (calidad.lenta
+          ? "Conexión inestable / lenta"
+          : (calidad.saveData ? "Ahorro de datos detectado" : (modoAhorro ? "Modo ahorro activado" : "")));
+      estado.hidden = !estado.textContent;
+    }
+    if (boton) {
+      boton.textContent = modoAhorro ? "Desactivar ahorro" : "Activar ahorro";
+      boton.setAttribute("aria-pressed", modoAhorro ? "true" : "false");
+      boton.setAttribute("aria-label", modoAhorro ? "Desactivar modo ahorro" : "Activar modo ahorro");
+    }
+
+    if (!anterior && modoAhorro) {
+      var audioActivo = document.getElementById("musica");
+      if (audioActivo && !audioActivo.paused) {
+        audioActivo.pause();
+      }
+      musicaPendiente = false;
+      actualizarBotonesMusica();
+    }
+    if (musicaPendiente && navigator.onLine !== false && !preferenciaMusicaDesactivada()) {
+      intentarMusica(false);
+    }
+  }
+
+  function alternarModoAhorro() {
+    guardarPreferenciaAhorro(modoAhorro ? "off" : "on");
+    actualizarEstadoRed();
+  }
+
+  function actualizarBotonesMusica() {
+    var audio = document.getElementById("musica");
+    var activa = !!(audio && !audio.paused);
+    var fijo = document.getElementById("btn-musica");
+    if (fijo) {
+      fijo.textContent = activa ? "❚❚" : "♪";
+      fijo.setAttribute("aria-label", activa ? "Pausar música" : "Activar música");
+    }
+    var carta = document.getElementById("musica-carta");
+    if (carta) {
+      carta.classList.toggle("on", activa);
+      carta.setAttribute("aria-label", activa ? "Pausar música" : "Activar música");
+      var etiqueta = carta.querySelector("span:last-child");
+      if (etiqueta) etiqueta.textContent = activa ? "Pausa" : "Música";
+    }
+  }
+
   function asegurarMusica() {
     var audio = document.getElementById("musica");
     if (!audio) return null;
@@ -92,22 +217,28 @@
     }
     return audio;
   }
-  function intentarMusica() {
+  function intentarMusica(activacionUsuario) {
+    if (activacionUsuario) guardarPreferenciaMusica(false);
+    else if (preferenciaMusicaDesactivada()) return Promise.resolve(false);
     var audio = asegurarMusica();
     if (!audio) return Promise.resolve(false);
-    return audio.play().then(function () {
+    musicaPendiente = true;
+    return Promise.resolve().then(function () { return audio.play(); }).then(function () {
       musicaPendiente = false;
-      var btn = document.getElementById("btn-musica");
-      if (btn) btn.textContent = "❚❚";
+      actualizarBotonesMusica();
       return true;
     }).catch(function () {
       musicaPendiente = true;
       return false;
     });
   }
-  window.addEventListener("online", function () {
-    if (musicaPendiente) intentarMusica();
-  });
+
+  function detenerMusica(audio) {
+    if (audio) audio.pause();
+    musicaPendiente = false;
+    guardarPreferenciaMusica(true);
+    actualizarBotonesMusica();
+  }
 
   function sincronizarReloj() {
     var antes = Date.now();
@@ -149,7 +280,11 @@
   }
 
   function errorHTML(e) {
-    var msg = e && e.message === "Failed to fetch" ? "No hay conexión con el servidor. Revisa tu internet." : (e && e.message) || "Algo salió mal.";
+    var msg = e && e.message === "Failed to fetch"
+      ? (navigator.onLine === false
+        ? "Estás sin conexión. Comprueba tu internet e inténtalo de nuevo."
+        : "No se pudo conectar ahora. Revisa tu conexión e inténtalo de nuevo.")
+      : (e && e.message) || "Algo salió mal.";
     return '<section class="pantalla"><h1>Vaya</h1><p class="sub">' + esc(msg) + '</p><div class="acciones"><a class="btn" href="#/">Volver</a></div></section>';
   }
 
@@ -215,6 +350,7 @@
       nodos[i].addEventListener("click", function (ev) {
         var a = ev.currentTarget;
         if (!a.classList.contains("abierto")) return;
+        if (document.body.classList.contains("modo-ahorro")) return;
         if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
         ev.preventDefault();
         var href = a.getAttribute("href") || "";
@@ -280,7 +416,7 @@
     if (gen !== rutaGen) return;
     if (limpiar) { limpiar(); limpiar = null; }
     var aviso = sinRed
-      ? '<p class="pista">La conexión se cortó. Estos son los sobres de la última vez que se pudo cargar.</p>'
+      ? '<p class="pista aviso-sin-red">No se pudo actualizar por la conexión. Estos sobres se guardaron en este dispositivo y podrían no incluir cambios recientes.</p>'
       : "";
     if (!sobres.length) {
       $app.innerHTML =
@@ -358,6 +494,8 @@
       err.hidden = true;
       api("/api/login", { method: "POST", body: { usuario: f.usuario.value, clave: f.clave.value } })
         .then(function (r) {
+          limpiarCachePrivadaSW();
+          try { localStorage.removeItem(SOBRES_CACHE); } catch (e) {}
           localStorage.setItem(TOKEN, r.token);
           localStorage.setItem(USUARIO, r.usuario);
           soyAdmin = !!r.admin;
@@ -384,6 +522,8 @@
       err.hidden = true;
       api("/api/registro", { method: "POST", body: { usuario: f.usuario.value, clave: f.clave.value } })
         .then(function (r) {
+          limpiarCachePrivadaSW();
+          try { localStorage.removeItem(SOBRES_CACHE); } catch (e) {}
           localStorage.setItem(TOKEN, r.token);
           localStorage.setItem(USUARIO, r.usuario);
           soyAdmin = !!r.admin;
@@ -529,14 +669,17 @@
           if (!btnCarta) return;
           var on = audioCarta && !audioCarta.paused;
           btnCarta.classList.toggle("on", on);
+          btnCarta.setAttribute("aria-label", on ? "Pausar música" : "Activar música");
           var etiq = btnCarta.querySelector("span:last-child");
           if (etiq) etiq.textContent = on ? "Pausa" : "Música";
         }
         if (btnCarta && audioCarta) {
           pintarMusica();
           btnCarta.addEventListener("click", function () {
-            if (audioCarta.paused) { intentarMusica().then(function (ok) { if (ok) pintarMusica(); }); }
-            else { audioCarta.pause(); pintarMusica(); }
+            if (audioCarta.paused && musicaPendiente && !modoAhorro) detenerMusica(audioCarta);
+            else if (audioCarta.paused) intentarMusica(true).then(function (ok) { if (ok) pintarMusica(); });
+            else detenerMusica(audioCarta);
+            pintarMusica();
             var fijo = document.getElementById("btn-musica");
             if (fijo) fijo.textContent = audioCarta.paused ? "♪" : "❚❚";
           });
@@ -549,13 +692,14 @@
     var w0 = fuente.naturalWidth || fuente.width;
     var h0 = fuente.naturalHeight || fuente.height;
     if (!w0 || !h0) throw new Error("foto_invalida");
-    var escala = Math.min(1, 1280 / Math.max(w0, h0));
+    var escala = Math.min(1, 960 / Math.max(w0, h0));
     var tw = Math.max(1, Math.round(w0 * escala));
     var th = Math.max(1, Math.round(h0 * escala));
     var canvas = document.createElement("canvas");
     var ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("foto_invalida");
-    var calidad = 0.72;
+    var calidad = 0.68;
+    var tipo = "image/webp";
     var data = "";
     for (var i = 0; i < 8; i++) {
       canvas.width = tw;
@@ -563,14 +707,24 @@
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, tw, th);
       ctx.drawImage(fuente, 0, 0, tw, th);
-      try { data = canvas.toDataURL("image/jpeg", calidad); }
-      catch (e) { throw new Error("foto_invalida"); }
-      if (data && data.indexOf("data:image/jpeg") === 0 && data.length <= 120000) return data;
-      if (calidad > 0.5) calidad = Math.round((calidad - 0.1) * 100) / 100;
+      try { data = canvas.toDataURL(tipo, calidad); }
+      catch (e) {
+        if (tipo === "image/webp") {
+          tipo = "image/jpeg";
+          continue;
+        }
+        throw new Error("foto_invalida");
+      }
+      if (tipo === "image/webp" && data.indexOf("data:image/webp") !== 0) {
+        tipo = "image/jpeg";
+        continue;
+      }
+      if (data && data.indexOf("data:image/") === 0 && data.length <= 120000) return data;
+      if (calidad > 0.52) calidad = Math.round((calidad - 0.08) * 100) / 100;
       else {
         tw = Math.max(480, Math.round(tw * 0.75));
         th = Math.max(480, Math.round(th * 0.75));
-        calidad = 0.62;
+        calidad = 0.60;
       }
     }
     if (data && data.indexOf("data:image/") === 0 && data.length <= 180000) return data;
@@ -853,7 +1007,9 @@
       }).catch(function (x) {
         var detalle = "";
         if (x && x.status === 401) detalle = "Tu sesión caducó. Vuelve a entrar.";
-        else if (x && x.message === "Failed to fetch") detalle = "No hay conexión con el servidor. Revisa tu internet.";
+        else if (x && x.message === "Failed to fetch") detalle = navigator.onLine === false
+          ? "Estás sin conexión. La carta no se envió; vuelve a intentarlo cuando regrese internet."
+          : "No se pudo conectar. Revisa tu conexión e inténtalo de nuevo; la carta no se envió.";
         else if (x && x.message === "foto_invalida") detalle = "No se pudo leer una de las fotos. Elige JPG o PNG desde la galería.";
         else if (x && x.message === "foto_grande") detalle = "Una foto es demasiado pesada. Prueba con otra o sube menos.";
         else if (x && (x.name === "RangeError" || /too many arguments|Maximum call stack/i.test(String(x.message || "")))) detalle = "El teléfono no pudo preparar las fotos. Prueba con una sola.";
@@ -944,6 +1100,7 @@
     $app.innerHTML =
       '<section class="pantalla"><p class="kicker">cuenta</p><h1>Ajustes</h1>' +
       '<p class="sub">Sesión de ' + esc(u) + '</p>' +
+      '<p class="pista">El modo ahorro reduce animaciones y limita la carga de datos. Puedes activarlo o desactivarlo con el botón de la esquina superior izquierda.</p>' +
       '<h2 class="titulo-reporte">Ayuda y sugerencias</h2>' +
       '<p class="sub">Cuéntanos si algo no funciona o comparte una idea para mejorar la web.</p>' +
       '<div class="acciones acciones-ajustes">' +
@@ -957,8 +1114,10 @@
     document.getElementById("ajustes-reporte").addEventListener("click", abrirReporte);
     document.getElementById("ajustes-idea").addEventListener("click", abrirIdea);
     document.getElementById("salir").addEventListener("click", function () {
+      limpiarCachePrivadaSW();
       localStorage.removeItem(TOKEN);
       localStorage.removeItem(USUARIO);
+      try { localStorage.removeItem(SOBRES_CACHE); } catch (e) {}
       soyAdmin = false;
       location.hash = "#/";
     });
@@ -1085,10 +1244,19 @@
 
   var audio = document.getElementById("musica");
   var btnMusica = document.getElementById("btn-musica");
-  btnMusica.addEventListener("click", function () {
-    if (audio.paused) { intentarMusica(); }
-    else { audio.pause(); btnMusica.textContent = "♪"; }
+  if (btnMusica) btnMusica.addEventListener("click", function () {
+    if (!audio) return;
+    if (audio.paused && musicaPendiente && !modoAhorro) detenerMusica(audio);
+    else if (audio.paused) intentarMusica(true);
+    else detenerMusica(audio);
   });
+  var btnAhorro = document.getElementById("btn-ahorro");
+  if (btnAhorro) btnAhorro.addEventListener("click", alternarModoAhorro);
+
+  window.addEventListener("online", actualizarEstadoRed);
+  window.addEventListener("offline", actualizarEstadoRed);
+  var conexion = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  if (conexion && conexion.addEventListener) conexion.addEventListener("change", actualizarEstadoRed);
 
   var WA_REPORT = "5352677163";
   function abrirWhatsAppReporte(texto) {
@@ -1169,5 +1337,6 @@
 
   window.addEventListener("hashchange", route);
   asegurarCielo();
+  actualizarEstadoRed();
   route();
 })();
