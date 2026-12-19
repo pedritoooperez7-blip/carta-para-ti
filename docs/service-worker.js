@@ -1,7 +1,7 @@
 "use strict";
 
 const CACHE_PREFIX = "carta-para-ti-shell-";
-const CACHE_NAME = CACHE_PREFIX + "v8";
+const CACHE_NAME = CACHE_PREFIX + "v9";
 const MUSIC_CACHE = "carta-para-ti-music-v2";
 const API_CACHE_PREFIX = "carta-para-ti-sobres-v1-";
 const API_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -13,10 +13,10 @@ const PENDING_ACTIONS_STORE = "acciones";
 const SHELL_URLS = [
   "/",
   "/index.html",
-  "/css/app.css?v=8",
+  "/css/app.css?v=9",
   "/js/config.js?v=8",
   "/js/caja.js?v=8",
-  "/js/app.js?v=8",
+  "/js/app.js?v=9",
   "/assets/favicon.svg?v=8",
   "/assets/apple-touch-icon.png?v=8",
   "/assets/icon-192.png?v=8",
@@ -27,11 +27,15 @@ const SHELL_URLS = [
   "/assets/fonts/great-vibes-latin.woff2?v=8"
 ];
 const SHELL_PATHS = new Set(SHELL_URLS.map((path) => new URL(path, self.location.origin).pathname));
+const META_CACHE = "carta-para-ti-meta";
 
 self.addEventListener("install", (event) => {
+  const actualizar = !!self.registration.active;
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then((cache) => cache.addAll(SHELL_URLS))
+      .then(() => caches.open(META_CACHE))
+      .then((meta) => actualizar ? meta.put("actualizar-v9", new Response("1")) : meta.delete("actualizar-v9"))
       .then(() => self.skipWaiting())
   );
 });
@@ -44,6 +48,20 @@ self.addEventListener("activate", (event) => {
                           (name.startsWith("carta-para-ti-music-") && name !== MUSIC_CACHE))
         .map((name) => caches.delete(name))))
       .then(() => self.clients.claim())
+      .then(() => caches.open(META_CACHE))
+      .then((meta) => Promise.all([meta.match("actualizar-v9"), meta.match("reloaded-v9")]).then((marks) => {
+        if (!marks[0] || marks[1]) return null;
+        return meta.put("reloaded-v9", new Response("1")).then(() =>
+          self.clients.matchAll({ type: "window", includeUncontrolled: true })
+        );
+      }))
+      .then((clients) => {
+        if (!clients) return null;
+        return Promise.all(clients.map((client) => {
+          if (client.url && typeof client.navigate === "function") return client.navigate(client.url);
+          return null;
+        }));
+      })
   );
 });
 
