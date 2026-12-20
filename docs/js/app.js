@@ -8,6 +8,8 @@
   var MIS_LLAVES = "carta-mis-llaves";
   var SOBRES_CACHE = "carta-sobres";
   var AHORRO_PREFERENCIA = "carta-ahorro-manual";
+  var TEMA = "carta-tema"; // "oscuro" | "claro"; si no existe se sigue prefers-color-scheme
+  var TEMA_COLOR = { oscuro: "#0f070c", claro: "#f7ece0" }; // <meta name="theme-color">
   var MUSICA_PREFERENCIA = "carta-musica-desactivada";
   var MUSICA_SRC = "assets/musica.mp3?v=8";
   var MUSICA_LIGERA_SRC = "assets/musica-ligera.mp3?v=1"; // ~0,6 MB (la normal pesa ~1,6 MB)
@@ -19,6 +21,10 @@
   var rutaGen = 0;
   var musicaPendiente = false;
   var modoAhorro = false;
+  var mensajeTransitorio = "";
+  // Cola de acciones pendientes (cartas que no se pudieron enviar por la red). Solo metadatos en memoria;
+  // el cuerpo cifrado vive en IndexedDB.
+  var cola = { meta: [], listo: false, procesando: false, timer: null, espera: 20000, oyentes: [], ultimoMensaje: "" };
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -31,15 +37,17 @@
   function ahora() { return Date.now() + offset; }
   function sesion() { return localStorage.getItem(TOKEN); }
 
-  function feedbackRed(texto) {
+  /** Mensajes cortos y pasajeros ("Reintentando…", "Cargando…"). El estado persistente va en el banner. */
+  function pintarTransitorio() {
     var el = document.getElementById("network-status");
     if (!el) return;
-    if (!texto) {
-      actualizarEstadoRed();
-      return;
-    }
-    el.hidden = false;
-    el.textContent = texto;
+    el.textContent = mensajeTransitorio;
+    el.hidden = !mensajeTransitorio;
+  }
+  function feedbackRed(texto) {
+    mensajeTransitorio = texto || "";
+    if (texto) pintarTransitorio();
+    else actualizarEstadoRed();
   }
 
   /** Traduce códigos de API / red a frases en español para el usuario. */
@@ -97,11 +105,11 @@
       return new Promise(function (ok) { setTimeout(ok, 700 * (n + 1)); });
     }
     function una(n) {
-      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      if (typeof navigator !== "undefined" && navigator.onLine === false && !opts.forzar) {
         return Promise.reject(new Error("Failed to fetch"));
       }
       var ctrl = typeof AbortController === "function" ? new AbortController() : null;
-      var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 12000) : null;
+      var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, opts.timeout || 12000) : null;
       var headers = { "Content-Type": "application/json" };
       if (sesion()) headers.Authorization = "Bearer " + sesion();
       return fetch(API + path, {
@@ -145,6 +153,8 @@
         feedbackRed(null);
         var red = new Error("Failed to fetch");
         red.cause = err;
+        // La petición salió pero no sabemos si el servidor llegó a procesarla (corte o tiempo agotado).
+        red.ambiguo = true;
         throw red;
       });
     }
@@ -212,6 +222,35 @@
     };
   }
 
+  // --- Tema oscuro / claro ---
+  // Misma lógica que js/tema.js (que corre antes de pintar para evitar el parpadeo): preferencia guardada
+  // (carta-tema) o, si el usuario nunca eligió, el tema del sistema. Es independiente del modo ahorro.
+  function temaGuardado() {
+    try {
+      var t = localStorage.getItem(TEMA);
+      return t === "claro" || t === "oscuro" ? t : null;
+    } catch (e) { return null; }
+  }
+  function temaDelSistema() {
+    try {
+      return window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "claro" : "oscuro";
+    } catch (e) { return "oscuro"; }
+  }
+  function temaActual() { return temaGuardado() || temaDelSistema(); }
+  function aplicarTema() {
+    var t = temaActual();
+    if (document.body) document.body.classList.toggle("tema-claro", t === "claro");
+    document.documentElement.setAttribute("data-tema", t);
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", TEMA_COLOR[t]);
+    return t;
+  }
+  function elegirTema(t) {
+    if (t !== "claro" && t !== "oscuro") return temaActual();
+    try { localStorage.setItem(TEMA, t); } catch (e) {}
+    return aplicarTema();
+  }
+
   function guardarPreferenciaAhorro(valor) {
     try { localStorage.setItem(AHORRO_PREFERENCIA, valor); }
     catch (e) {}
@@ -227,16 +266,9 @@
     modoAhorro = preferencia === "on" || (preferencia !== "off" && automatico);
     document.body.classList.toggle("modo-ahorro", modoAhorro);
 
-    var estado = document.getElementById("network-status");
     var boton = document.getElementById("btn-ahorro");
-    if (estado) {
-      estado.textContent = calidad.offline
-        ? "Sin conexión"
-        : (calidad.lenta
-          ? "Conexión inestable / lenta"
-          : (calidad.saveData ? "Ahorro de datos detectado" : (modoAhorro ? "Modo ahorro activado" : "")));
-      estado.hidden = !estado.textContent;
-    }
+    pintarTransitorio();
+    actualizarBanner();
     if (boton) {
       boton.textContent = modoAhorro ? "Desactivar ahorro" : "Activar ahorro";
       boton.setAttribute("aria-pressed", modoAhorro ? "true" : "false");
@@ -254,6 +286,123 @@
     if (musicaPendiente && navigator.onLine !== false && !preferenciaMusicaDesactivada()) {
       intentarMusica(false);
     }
+  }
+
+  // --- Banner de red fijo (sin conexión / conexión lenta / cartas pendientes) ---
+  var bannerClave = "";
+  function asegurarBanner() {
+    var b = document.getElementById("banner-red");
+    if (b) return b;
+    b = document.createElement("div");
+    b.id = "banner-red";
+    b.className = "banner-red";
+    b.setAttribute("role", "status");
+    b.setAttribute("aria-live", "polite");
+    b.hidden = true;
+    b.innerHTML =
+      '<div class="banner-red-texto"><strong id="banner-red-titulo"></strong><span id="banner-red-detalle"></span></div>' +
+      '<button type="button" class="banner-red-boton" id="banner-red-reintentar" hidden>Reintentar ahora</button>';
+    document.body.insertBefore(b, document.body.firstChild);
+    b.querySelector("#banner-red-reintentar").addEventListener("click", reintentarAhora);
+    return b;
+  }
+
+  function pendientesUsuario() {
+    var u = "";
+    try { u = localStorage.getItem(USUARIO) || ""; } catch (e) {}
+    return cola.meta.filter(function (m) { return !m.usuario || m.usuario === u; });
+  }
+
+  function medirBanner(visible) {
+    var b = document.getElementById("banner-red");
+    document.body.classList.toggle("con-banner", !!visible);
+    var alto = visible && b ? b.offsetHeight : 0;
+    document.documentElement.style.setProperty("--banner-h", alto + "px");
+  }
+
+  function actualizarBanner() {
+    if (!document.body) return;
+    var b = asegurarBanner();
+    var calidad = calidadConexion();
+    var preferencia = null;
+    try { preferencia = localStorage.getItem(AHORRO_PREFERENCIA); } catch (e) {}
+    var pend = pendientesUsuario();
+    var conError = pend.filter(function (m) { return m.estado === "error"; }).length;
+    var porEnviar = pend.length - conError;
+    var titulo = "", detalle = "", tipo = "", boton = false;
+
+    if (calidad.offline) {
+      tipo = "offline";
+      titulo = "Sin conexión";
+      detalle = porEnviar
+        ? (porEnviar === 1
+          ? "Tu carta pendiente se enviará sola cuando vuelva internet."
+          : porEnviar + " cartas pendientes se enviarán solas cuando vuelva internet.")
+        : "Puedes seguir escribiendo: tu borrador se guarda solo en este teléfono.";
+      boton = true;
+    } else if (conError) {
+      tipo = "pendiente";
+      titulo = conError === 1 ? "Una carta pendiente no se pudo enviar" : conError + " cartas pendientes no se pudieron enviar";
+      detalle = "Entra en «Escribir» para verla y decidir qué hacer.";
+    } else if (porEnviar) {
+      tipo = "pendiente";
+      titulo = cola.procesando
+        ? "Enviando tu carta pendiente…"
+        : (porEnviar === 1 ? "Tienes una carta pendiente de enviar" : "Tienes " + porEnviar + " cartas pendientes de enviar");
+      if (!sesion()) detalle = "Inicia sesión para que se envíe.";
+      else if (cola.procesando) detalle = "Con conexión lenta puede tardar un poco. No cierres la página.";
+      else detalle = (cola.ultimoMensaje ? cola.ultimoMensaje + " " : "") + "Lo volveremos a intentar solos; también puedes probar ahora.";
+      boton = !cola.procesando && !!sesion();
+    } else if (modoAhorro && preferencia !== "on" && preferencia !== "off" && (calidad.lenta || calidad.saveData)) {
+      tipo = "ahorro";
+      titulo = calidad.lenta ? "Conexión lenta – modo ahorro activado" : "Ahorro de datos detectado – modo ahorro activado";
+      detalle = "Para gastar menos datos no cargamos música ni extras hasta que los pidas.";
+    }
+
+    var clave = tipo + "|" + titulo + "|" + detalle + "|" + boton;
+    if (clave !== bannerClave) {
+      bannerClave = clave;
+      b.className = "banner-red" + (tipo ? " tipo-" + tipo : "");
+      b.querySelector("#banner-red-titulo").textContent = titulo;
+      b.querySelector("#banner-red-detalle").textContent = detalle;
+      var btn = b.querySelector("#banner-red-reintentar");
+      btn.hidden = !boton;
+      btn.disabled = false;
+      btn.textContent = "Reintentar ahora";
+    }
+    b.hidden = !tipo;
+    medirBanner(!!tipo);
+  }
+
+  function comprobarConexion() {
+    return new Promise(function (resolve) {
+      var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+      var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 8000) : null;
+      fetch(API + "/api/health", { cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
+        .then(function (r) { if (timer) clearTimeout(timer); resolve(!!r.ok); })
+        .catch(function () { if (timer) clearTimeout(timer); resolve(false); });
+    });
+  }
+
+  function reintentarAhora() {
+    var btn = document.getElementById("banner-red-reintentar");
+    if (btn) { btn.disabled = true; btn.textContent = "Probando…"; }
+    return comprobarConexion().then(function (ok) {
+      if (!ok) {
+        var det = document.getElementById("banner-red-detalle");
+        if (det) det.textContent = "Todavía no hay conexión con el servidor. Lo intentaremos otra vez en unos segundos.";
+        if (btn) { btn.disabled = false; btn.textContent = "Reintentar ahora"; }
+        setTimeout(actualizarBanner, 4000);
+        return null;
+      }
+      bannerClave = "";
+      actualizarEstadoRed();
+      cola.espera = esperaInicial();
+      return procesarCola("manual", true).then(function () {
+        var r = ruta();
+        if (r === "/" || r === "/mis-cartas") route();
+      });
+    });
   }
 
   function alternarModoAhorro() {
@@ -394,12 +543,13 @@
   function renderNav() {
     var logueado = !!sesion();
     var items = logueado
-      ? [["/", "Sobres"], ["/escribir", "Escribir"], ["/mis-cartas", "Mis cartas"], ["/ajustes", "Ajustes"]]
-      : [["/", "Sobres"], ["/entrar", "Entrar"], ["/registro", "Registro"]];
+      ? [["/", "Sobres"], ["/escribir", "Escribir"], ["/mis-cartas", "Mis cartas"], ["/ajustes", "Ajustes"], ["/ayuda", "Ayuda"]]
+      : [["/", "Sobres"], ["/entrar", "Entrar"], ["/registro", "Registro"], ["/ayuda", "Ayuda"]];
     if (logueado && soyAdmin) items.splice(3, 0, ["/panel", "Panel"]);
     var actual = ruta();
     $nav.hidden = false;
     $nav.classList.toggle("nav-admin", !!(logueado && soyAdmin));
+    $nav.classList.toggle("nav-denso", items.length >= 5); // con 5 o más enlaces, letra y espacios más chicos para que quepan en móviles
     $nav.innerHTML = items.map(function (it) {
       return '<a href="#' + it[0] + '" class="' + ("/" + actual.split("/")[1] === it[0] || (actual === "/" && it[0] === "/") ? "on" : "") + '">' + it[1] + "</a>";
     }).join("");
@@ -828,47 +978,449 @@
   }
 
 
-  var BORRADOR_KEY = "carta-borrador";
-  var borradorTimer = null;
+  // --- Almacenamiento local (IndexedDB) ---
+  // Mismo nombre que el Service Worker tenía reservado: carta-para-ti-pending-actions.
+  //   • acciones:   cola de cartas ya CIFRADAS que no se pudieron enviar (id → acción).
+  //   • borradores: borrador de «Escribir» (texto en claro, solo en este dispositivo; nunca se sube).
+  var IDB_NOMBRE = "carta-para-ti-pending-actions";
+  var IDB_ACCIONES = "acciones";
+  var IDB_BORRADORES = "borradores";
+  var idbPromesa = null;
 
+  function abrirIDB() {
+    if (idbPromesa) return idbPromesa;
+    idbPromesa = new Promise(function (ok, ko) {
+      if (!window.indexedDB) { ko(new Error("idb")); return; }
+      var rq;
+      try { rq = indexedDB.open(IDB_NOMBRE, 1); } catch (e) { ko(e); return; }
+      rq.onupgradeneeded = function () {
+        var db = rq.result;
+        if (!db.objectStoreNames.contains(IDB_ACCIONES)) db.createObjectStore(IDB_ACCIONES, { keyPath: "id" });
+        if (!db.objectStoreNames.contains(IDB_BORRADORES)) db.createObjectStore(IDB_BORRADORES, { keyPath: "clave" });
+      };
+      rq.onsuccess = function () {
+        var db = rq.result;
+        db.onversionchange = function () { db.close(); idbPromesa = null; };
+        ok(db);
+      };
+      rq.onerror = function () { ko(rq.error || new Error("idb")); };
+      rq.onblocked = function () { ko(new Error("idb")); };
+    }).catch(function (e) { idbPromesa = null; throw e; });
+    return idbPromesa;
+  }
+
+  function idbTx(almacen, modo, fn) {
+    return abrirIDB().then(function (db) {
+      return new Promise(function (ok, ko) {
+        var resultado;
+        try {
+          var tx = db.transaction(almacen, modo);
+          var rq = fn(tx.objectStore(almacen));
+          if (rq) rq.onsuccess = function () { resultado = rq.result; };
+          tx.oncomplete = function () { ok(resultado); };
+          tx.onerror = tx.onabort = function () { ko(tx.error || new Error("idb")); };
+        } catch (e) { ko(e); }
+      });
+    });
+  }
+
+  // --- Borrador de la carta (auto-guardado continuo) ---
+  var BORRADOR_KEY = "carta-borrador";
+  var BORRADOR_VIDA = 7 * 24 * 60 * 60 * 1000;
+  var AUTOGUARDADO_MS = 10000; // entre 8 y 12 s
+
+  function usuarioActual() {
+    try { return localStorage.getItem(USUARIO) || ""; } catch (e) { return ""; }
+  }
+
+  function borradorVigente(b) {
+    if (!b || typeof b !== "object") return null;
+    if ((Date.now() - (b.ts || 0)) > BORRADOR_VIDA) return null;
+    if (b.usuario && b.usuario !== usuarioActual()) return null; // el borrador de otra cuenta no se muestra
+    return b;
+  }
+
+  /** Lectura rápida y síncrona (sessionStorage). */
   function leerBorrador() {
     try {
       var raw = sessionStorage.getItem(BORRADOR_KEY);
       if (!raw) return null;
-      var b = JSON.parse(raw);
-      if (!b || (Date.now() - (b.ts || 0)) > 7 * 24 * 60 * 60 * 1000) {
-        sessionStorage.removeItem(BORRADOR_KEY);
-        return null;
-      }
+      var b = borradorVigente(JSON.parse(raw));
+      if (!b) sessionStorage.removeItem(BORRADOR_KEY);
       return b;
     } catch (e) { return null; }
   }
 
+  /** Lectura duradera: IndexedDB (sobrevive a cerrar la app) y, si falla, sessionStorage. Devuelve el más reciente. */
+  function leerBorradorDurable() {
+    var rapido = leerBorrador();
+    return idbTx(IDB_BORRADORES, "readonly", function (st) { return st.get("escribir"); }).then(function (b) {
+      b = borradorVigente(b);
+      if (b && rapido) return (b.ts || 0) >= (rapido.ts || 0) ? b : rapido;
+      return b || rapido;
+    }, function () { return rapido; });
+  }
+
   function guardarBorradorCampos(f, extra) {
     try {
-      if (!f) return;
+      if (!f) return null;
       var data = {
+        clave: "escribir",
         destinatario: f.destinatario ? f.destinatario.value : "",
         texto: f.texto ? f.texto.value : "",
         whatsapp: f.whatsapp ? f.whatsapp.value : "",
         llave: f.llave ? f.llave.value : "",
         abrir: f.abrir ? f.abrir.value : "",
+        fotos: f.fotos && f.fotos.files ? Math.min(f.fotos.files.length, 4) : 0,
+        usuario: usuarioActual(),
         ts: Date.now(),
         pendienteEnvio: !!(extra && extra.pendienteEnvio)
       };
-      // No guardar si todo vacío
-      if (!data.destinatario && !data.texto && !data.llave) return;
-      sessionStorage.setItem(BORRADOR_KEY, JSON.stringify(data));
-    } catch (e) {}
+      // Si no queda nada escrito, no hay borrador que guardar (y se borra el anterior).
+      if (!data.destinatario && !data.texto && !data.llave) { limpiarBorrador(); return null; }
+      try { sessionStorage.setItem(BORRADOR_KEY, JSON.stringify(data)); } catch (e) {}
+      idbTx(IDB_BORRADORES, "readwrite", function (st) { return st.put(data); }).catch(function () {});
+      return data;
+    } catch (e) { return null; }
   }
 
-  function programarGuardadoBorrador(f) {
-    if (borradorTimer) clearTimeout(borradorTimer);
-    borradorTimer = setTimeout(function () { guardarBorradorCampos(f, null); }, 600);
+  /**
+   * Auto-guardado del formulario: cada ~10 s si hubo cambios, al salir de un campo, al cambiar fecha/fotos
+   * y cuando la página se oculta o se cierra. Se activa con iniciar() (después de restaurar el borrador).
+   */
+  function crearAutoguardado(f) {
+    var sucio = false, timer = null, activo = false;
+    function guardarYa() { if (!activo || !sucio) return; sucio = false; guardarBorradorCampos(f, null); }
+    function marcar() { sucio = true; }
+    function alCambiar() { sucio = true; guardarYa(); }
+    function alOcultar() { if (document.visibilityState === "hidden") guardarYa(); }
+    return {
+      iniciar: function () {
+        if (activo) return;
+        activo = true;
+        f.addEventListener("input", marcar);
+        f.addEventListener("change", alCambiar);
+        f.addEventListener("focusout", guardarYa);
+        document.addEventListener("visibilitychange", alOcultar);
+        window.addEventListener("pagehide", guardarYa);
+        timer = setInterval(guardarYa, AUTOGUARDADO_MS);
+      },
+      guardarYa: guardarYa,
+      marcarSucio: marcar,
+      detener: function () {
+        if (!activo) return;
+        activo = false;
+        clearInterval(timer);
+        f.removeEventListener("input", marcar);
+        f.removeEventListener("change", alCambiar);
+        f.removeEventListener("focusout", guardarYa);
+        document.removeEventListener("visibilitychange", alOcultar);
+        window.removeEventListener("pagehide", guardarYa);
+      }
+    };
   }
+
+  // Compatibilidad con módulos anteriores: ahora el guardado lo lleva crearAutoguardado().
+  function programarGuardadoBorrador(f) { guardarBorradorCampos(f, null); }
 
   function limpiarBorrador() {
     try { sessionStorage.removeItem(BORRADOR_KEY); } catch (e) {}
+    idbTx(IDB_BORRADORES, "readwrite", function (st) { return st.delete("escribir"); }).catch(function () {});
+  }
+
+  // --- Cola de acciones pendientes (crear carta) ---
+  function nuevoId() { return "a" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+  function esperaInicial() { return modoAhorro ? 45000 : 20000; }
+  function metaDe(a) {
+    return { id: a.id, usuario: a.usuario || "", destinatario: a.destinatario || "", creado: a.creado, estado: a.estado || "pendiente", mensaje: a.mensaje || "" };
+  }
+
+  function suscribirCola(fn) {
+    cola.oyentes.push(fn);
+    return function () { cola.oyentes = cola.oyentes.filter(function (x) { return x !== fn; }); };
+  }
+  function notificarCola() {
+    cola.oyentes.slice().forEach(function (fn) { try { fn(); } catch (e) {} });
+  }
+
+  function colaCargar() {
+    return idbTx(IDB_ACCIONES, "readonly", function (st) { return st.getAll(); }).then(function (lista) {
+      cola.meta = (lista || []).sort(function (a, b) { return a.creado - b.creado; }).map(metaDe);
+      cola.listo = true;
+      notificarCola();
+      actualizarBanner();
+      if (cola.meta.length) programarReintentoCola(3000);
+    }, function () { cola.listo = true; });
+  }
+
+  /** body = lo que se enviará a POST /api/cartas (ya cifrado). llave = para guardarla en «Mis cartas» al enviarse. */
+  function colaAgregar(datos) {
+    var accion = {
+      id: nuevoId(),
+      tipo: "crear-carta",
+      creado: Date.now(),
+      intentoTs: datos.intentoTs || Date.now(),
+      usuario: usuarioActual(),
+      destinatario: datos.body && datos.body.destinatario || "",
+      llave: datos.llave || "",
+      ambiguo: !!datos.ambiguo,
+      intentos: 1,
+      estado: "pendiente",
+      mensaje: "",
+      body: datos.body
+    };
+    return idbTx(IDB_ACCIONES, "readwrite", function (st) { return st.put(accion); }).then(function () {
+      cola.meta.push(metaDe(accion));
+      cola.espera = esperaInicial();
+      cola.ultimoMensaje = "";
+      notificarCola();
+      actualizarBanner();
+      registrarSync();
+      programarReintentoCola();
+      return accion.id;
+    });
+  }
+
+  function colaListar() {
+    var u = usuarioActual();
+    return idbTx(IDB_ACCIONES, "readonly", function (st) { return st.getAll(); }).then(function (lista) {
+      return (lista || []).filter(function (a) { return !a.usuario || a.usuario === u; })
+        .sort(function (a, b) { return a.creado - b.creado; });
+    }, function () { return []; });
+  }
+
+  function colaQuitar(id) {
+    return idbTx(IDB_ACCIONES, "readwrite", function (st) { return st.delete(id); }).then(function () {
+      cola.meta = cola.meta.filter(function (m) { return m.id !== id; });
+      notificarCola();
+      actualizarBanner();
+    });
+  }
+
+  function colaActualizar(id, cambios) {
+    return idbTx(IDB_ACCIONES, "readwrite", function (st) {
+      var rq = st.get(id);
+      rq.onsuccess = function () {
+        if (!rq.result) return;
+        var a = rq.result;
+        for (var k in cambios) if (Object.prototype.hasOwnProperty.call(cambios, k)) a[k] = cambios[k];
+        st.put(a);
+      };
+      return rq;
+    }).then(function () {
+      cola.meta = cola.meta.map(function (m) {
+        if (m.id !== id) return m;
+        var n = {}; for (var k in m) n[k] = m[k];
+        if (cambios.estado) n.estado = cambios.estado;
+        if (typeof cambios.mensaje === "string") n.mensaje = cambios.mensaje;
+        return n;
+      });
+      notificarCola();
+    });
+  }
+
+  /** Background Sync (solo Chrome/Android y similares): el SW avisa a la página abierta para que reintente. */
+  function registrarSync() {
+    try {
+      if (navigator.serviceWorker && "SyncManager" in window) {
+        navigator.serviceWorker.ready.then(function (reg) {
+          return reg.sync.register("carta-enviar-pendientes");
+        }).catch(function () {});
+      }
+    } catch (e) {}
+  }
+
+  function programarReintentoCola(retraso) {
+    if (cola.timer) { clearTimeout(cola.timer); cola.timer = null; }
+    if (!cola.meta.length || navigator.onLine === false) return; // sin red esperamos al evento «online»
+    cola.timer = setTimeout(function () { cola.timer = null; procesarCola("temporizador"); }, retraso || cola.espera);
+  }
+
+  function guardarLlavePropia(idCarta, llave) {
+    try {
+      var mis = JSON.parse(localStorage.getItem(MIS_LLAVES) || "{}");
+      mis[idCarta] = llave;
+      localStorage.setItem(MIS_LLAVES, JSON.stringify(mis));
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /** Tras un corte a mitad de envío, el servidor pudo haber creado la carta: la buscamos antes de reenviar. */
+  function buscarCartaYaCreada(accion) {
+    if (!accion.ambiguo) return Promise.resolve(null);
+    return api("/api/mis-cartas").then(function (lista) {
+      var conocidas = {};
+      try { conocidas = JSON.parse(localStorage.getItem(MIS_LLAVES) || "{}"); } catch (e) {}
+      var abre = Date.parse(accion.body.abre_en);
+      var hallada = (Array.isArray(lista) ? lista : []).filter(function (c) {
+        return !conocidas[c.id] &&
+          c.destinatario === accion.body.destinatario &&
+          Date.parse(c.abre_en) === abre &&
+          Date.parse(c.creado) >= (accion.intentoTs || 0) - 10000;
+      })[0];
+      return hallada ? hallada.id : null;
+    }).catch(function () { return null; });
+  }
+
+  function enviarAccion(id, forzar) {
+    return idbTx(IDB_ACCIONES, "readonly", function (st) { return st.get(id); }).then(function (accion) {
+      if (!accion) return { estado: "nada" };
+      return buscarCartaYaCreada(accion).then(function (existente) {
+        if (existente) return { estado: "ok", id: existente, accion: accion, yaEstaba: true };
+        return api("/api/cartas", { method: "POST", body: accion.body, timeout: 45000, forzar: !!forzar })
+          .then(function (res) { return { estado: "ok", id: res.id, accion: accion }; });
+      });
+    }).catch(function (e) {
+      if (e && e.message === "Failed to fetch") return { estado: "red", ambiguo: !!e.ambiguo };
+      if (e && e.status === 401) return { estado: "sesion" };
+      if (e && (e.status === 429 || e.status >= 500)) return { estado: "servidor", mensaje: mensajeUsuario(e) };
+      if (e && e.status) return { estado: "rechazada", mensaje: mensajeUsuario(e) };
+      return { estado: "red", ambiguo: false }; // fallo local (p. ej. IndexedDB): se reintenta más tarde
+    });
+  }
+
+  function procesarCola(motivo, forzar) {
+    if (cola.procesando || !cola.meta.length) return Promise.resolve();
+    if (navigator.onLine === false && !forzar) { actualizarBanner(); return Promise.resolve(); }
+    if (!sesion()) { actualizarBanner(); return Promise.resolve(); }
+    var u = usuarioActual();
+    var ids = cola.meta.filter(function (m) {
+      return m.estado !== "error" && (!m.usuario || m.usuario === u);
+    }).map(function (m) { return m.id; });
+    if (!ids.length) { actualizarBanner(); return Promise.resolve(); }
+
+    cola.procesando = true;
+    actualizarBanner();
+    var enviadas = [];
+    var detener = false;
+    var cadena = Promise.resolve();
+    ids.forEach(function (id) {
+      cadena = cadena.then(function () {
+        if (detener) return null;
+        return enviarAccion(id, forzar).then(function (r) {
+          if (r.estado === "ok") {
+            guardarLlavePropia(r.id, r.accion.llave);
+            enviadas.push({ id: r.id, destinatario: r.accion.destinatario, llave: r.accion.llave, yaEstaba: !!r.yaEstaba });
+            cola.espera = esperaInicial();
+            cola.ultimoMensaje = "";
+            return colaQuitar(id);
+          }
+          if (r.estado === "red") {
+            detener = true;
+            cola.ultimoMensaje = "";
+            return r.ambiguo ? colaActualizar(id, { ambiguo: true }).catch(function () {}) : null;
+          }
+          if (r.estado === "servidor") {
+            detener = true;
+            cola.ultimoMensaje = r.mensaje || "";
+            return null;
+          }
+          if (r.estado === "sesion") { detener = true; return null; }
+          if (r.estado === "rechazada") {
+            // El servidor la rechazó: reintentar no sirve. Queda visible en «Escribir» para descartarla.
+            return colaActualizar(id, { estado: "error", mensaje: r.mensaje || "" });
+          }
+          return null;
+        });
+      });
+    });
+    function fin() {
+      cola.procesando = false;
+      if (enviadas.length) {
+        try { localStorage.removeItem(SOBRES_CACHE); } catch (e) {}
+        limpiarCachePrivadaSW();
+        avisarEnviadas(enviadas);
+        var r = ruta();
+        if (r === "/" || r === "/mis-cartas") route();
+      }
+      if (cola.meta.length && detener) cola.espera = Math.min(cola.espera * 2, 300000);
+      programarReintentoCola();
+      actualizarBanner();
+    }
+    return cadena.then(fin, function () { fin(); });
+  }
+
+  // --- Avisos al usuario cuando se envía una carta pendiente ---
+  function cerrarAviso() {
+    var el = document.getElementById("aviso-app");
+    if (el) el.remove();
+  }
+  function mostrarAviso(texto, acciones) {
+    cerrarAviso();
+    var el = document.createElement("div");
+    el.id = "aviso-app";
+    el.className = "aviso-app";
+    el.setAttribute("role", "status");
+    el.setAttribute("aria-live", "polite");
+    var p = document.createElement("p");
+    p.textContent = texto;
+    var fila = document.createElement("div");
+    fila.className = "aviso-app-acciones";
+    (acciones || []).concat([{ texto: "Cerrar" }]).forEach(function (a, i) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = i === 0 && acciones && acciones.length ? "btn" : "btn sec";
+      b.textContent = a.texto;
+      b.addEventListener("click", function () { cerrarAviso(); if (a.fn) a.fn(); });
+      fila.appendChild(b);
+    });
+    el.appendChild(p);
+    el.appendChild(fila);
+    document.body.appendChild(el);
+  }
+
+  function avisarEnviadas(enviadas) {
+    var una = enviadas.length === 1 ? enviadas[0] : null;
+    var texto = una
+      ? (una.yaEstaba
+        ? "Tu carta pendiente ya había llegado al servidor. Aquí tienes su enlace y su llave."
+        : "Se envió la carta que tenías pendiente" + (una.destinatario ? " (para " + una.destinatario + ")" : "") + ".")
+      : "Se enviaron " + enviadas.length + " cartas que tenías pendientes.";
+    mostrarAviso(texto, [{ texto: una ? "Ver enlace y llave" : "Ver enlaces y llaves", fn: function () { abrirCartasEnviadas(enviadas); } }]);
+  }
+
+  function abrirCartasEnviadas(enviadas) {
+    var previo = document.getElementById("panel-enviadas");
+    if (previo) previo.remove();
+    var panel = document.createElement("div");
+    panel.id = "panel-enviadas";
+    panel.className = "panel-reporte";
+    var items = enviadas.map(function (c, i) {
+      var enlace = enlaceCarta(c.id);
+      var waEnlace = "https://wa.me/?text=" + encodeURIComponent("Te escribí una carta. Ábrela aquí: " + enlace);
+      var waLlave = "https://wa.me/?text=" + encodeURIComponent("La llave para abrir tu carta es: " + c.llave);
+      return '<div class="enviada" data-i="' + i + '">' +
+        (c.destinatario ? '<p class="sub"><strong>Para ' + esc(c.destinatario) + "</strong></p>" : "") +
+        '<p class="dato"><span class="etiqueta">Enlace</span><br><a href="' + esc(enlace) + '">' + esc(enlace) + "</a></p>" +
+        '<p class="dato"><span class="etiqueta">Llave</span><br><code>' + esc(c.llave) + "</code></p>" +
+        '<div class="acciones acciones-compactas">' +
+        '<button type="button" class="btn" data-acc="enlace">Copiar enlace</button>' +
+        '<a class="btn sec" target="_blank" rel="noopener" href="' + esc(waEnlace) + '">WhatsApp: enlace</a>' +
+        '<button type="button" class="btn sec" data-acc="llave">Copiar llave</button>' +
+        '<a class="btn sec" target="_blank" rel="noopener" href="' + esc(waLlave) + '">WhatsApp: llave</a>' +
+        "</div></div>";
+    }).join("");
+    panel.innerHTML =
+      '<div class="panel-reporte-caja">' +
+      '<button type="button" class="panel-reporte-cerrar" aria-label="Cerrar">×</button>' +
+      '<p class="kicker">enviada</p>' +
+      '<h2 class="titulo-reporte">' + (enviadas.length === 1 ? "Tu carta ya salió" : "Tus cartas ya salieron") + "</h2>" +
+      '<p class="sub aviso-critico">Manda el enlace por un canal y la llave por <strong>otro</strong>. Sin la llave nadie puede leerla.</p>' +
+      items + '<p class="pista" id="enviadas-aviso" hidden></p></div>';
+    document.body.appendChild(panel);
+    var aviso = panel.querySelector("#enviadas-aviso");
+    function cerrar() { panel.remove(); }
+    panel.querySelector(".panel-reporte-cerrar").addEventListener("click", cerrar);
+    panel.addEventListener("click", function (e) {
+      if (e.target === panel) { cerrar(); return; }
+      var b = e.target.closest ? e.target.closest("button[data-acc]") : null;
+      if (!b) return;
+      var c = enviadas[Number(b.parentNode.parentNode.getAttribute("data-i"))];
+      if (!c) return;
+      aviso.hidden = false;
+      if (b.getAttribute("data-acc") === "enlace") copiarTexto(enlaceCarta(c.id), aviso, "Enlace copiado. Envíalo por separado de la llave.");
+      else copiarTexto(c.llave, aviso, "Llave copiada. Envíala por separado del enlace.");
+    });
   }
 
 
@@ -876,7 +1428,7 @@
   // Cada módulo (js/modulos/<nombre>.min.js) exporta CartaModulos[nombre].montar(core) → vistas.
   // Inicio y carta del destinatario siguen en este archivo: son el camino crítico y cargarlos aparte
   // añadiría un viaje extra en conexiones lentas.
-  var MODULOS_V = "13";
+  var MODULOS_V = "16";
   var modulosCargados = {};
   var modulosApi = {};
   function cargarModulo(nombre) {
@@ -929,9 +1481,18 @@
       guardarSobres: guardarSobres,
       Caja: function () { return window.Caja; },
       leerBorrador: leerBorrador,
+      leerBorradorDurable: leerBorradorDurable,
       guardarBorradorCampos: guardarBorradorCampos,
       programarGuardadoBorrador: programarGuardadoBorrador,
+      crearAutoguardado: crearAutoguardado,
       limpiarBorrador: limpiarBorrador,
+      colaAgregar: colaAgregar,
+      colaListar: colaListar,
+      colaQuitar: colaQuitar,
+      colaPendientes: function () { return pendientesUsuario().length; },
+      colaProcesando: function () { return cola.procesando; },
+      colaReintentar: function () { return reintentarAhora(); },
+      suscribirCola: suscribirCola,
       limpiarCachePrivadaSW: limpiarCachePrivadaSW,
       setLimpiar: function (fn) { limpiar = fn; },
       getLimpiar: function () { return limpiar; },
@@ -941,7 +1502,8 @@
       abrirIdea: function () { return abrirIdea(); },
       setSoyAdmin: function (v) { soyAdmin = v; },
       getModoAhorro: function () { return modoAhorro; },
-      calidadConexion: calidadConexion
+      calidadConexion: calidadConexion,
+      tema: { actual: temaActual, guardado: temaGuardado, elegir: elegirTema }
     };
   }
 
@@ -949,6 +1511,7 @@
   function route() {
     rutaGen++;
     var gen = rutaGen;
+    if (cola.meta.length && sesion() && !cola.procesando) programarReintentoCola(2500);
     if (limpiar) { limpiar(); limpiar = null; }
     document.body.classList.remove("leyendo");
     var r = ruta();
@@ -977,7 +1540,7 @@
       else if (r === "/mis-cartas") p = cargarModulo("miscartas").then(function (m) { return protegida(m.vistaMisCartas)(); });
       else if (r === "/ajustes") p = cargarModulo("ajustes").then(function (m) { return protegida(m.vistaAjustes)(); });
       else if (r === "/panel") p = cargarModulo("ajustes").then(function (m) { return protegida(m.vistaPanel)(); });
-      else if (r === "/ayuda") p = cargarModulo("ajustes").then(function (m) { return m.vistaAyuda(); });
+      else if (r === "/ayuda") p = cargarModulo("ayuda").then(function (m) { return m.vistaAyuda(); });
       else if (partes[1] === "carta" && partes[2]) p = vistaCarta(partes[2]);
       else {
         $app.innerHTML = errorHTML(errorUsuario("Esta página no existe."));
@@ -1003,12 +1566,23 @@
 
   window.addEventListener("online", function () {
     actualizarEstadoRed();
-    var b = leerBorrador();
-    if (b && b.pendienteEnvio) {
-      feedbackRed("Conexión recuperada. Tienes un borrador pendiente en Escribir.");
+    // Esperamos un momento: justo al volver la señal suele estar inestable.
+    if (cola.meta.length) programarReintentoCola(1500);
+    else {
+      var b = leerBorrador();
+      if (b && b.pendienteEnvio) feedbackRed("Conexión recuperada. Tienes un borrador pendiente en Escribir.");
     }
   });
   window.addEventListener("offline", actualizarEstadoRed);
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible" && cola.meta.length) programarReintentoCola(1000);
+  });
+  window.addEventListener("resize", function () { medirBanner(document.body.classList.contains("con-banner")); });
+  if (navigator.serviceWorker) {
+    navigator.serviceWorker.addEventListener("message", function (ev) {
+      if (ev.data && ev.data.type === "FLUSH_PENDING" && cola.meta.length) programarReintentoCola(500);
+    });
+  }
   var conexion = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
   if (conexion && conexion.addEventListener) conexion.addEventListener("change", actualizarEstadoRed);
 
@@ -1089,9 +1663,18 @@
   var btnReporte = document.getElementById("btn-reporte");
   if (btnReporte) btnReporte.addEventListener("click", abrirReporte);
 
+  aplicarTema(); // clase tema-claro en <body> antes de la primera ruta
+  window.addEventListener("storage", function (ev) { if (ev.key === TEMA) aplicarTema(); }); // otra pestaña cambió el tema
+  try {
+    var mqClaro = window.matchMedia("(prefers-color-scheme: light)");
+    var alCambiarSistema = function () { if (!temaGuardado()) aplicarTema(); }; // solo si el usuario no eligió
+    if (mqClaro.addEventListener) mqClaro.addEventListener("change", alCambiarSistema);
+    else if (mqClaro.addListener) mqClaro.addListener(alCambiarSistema);
+  } catch (e) {}
   publicarCore(); // antes de la primera ruta: los módulos de ruta reciben window.CartaCore
   window.addEventListener("hashchange", route);
   asegurarCielo();
   actualizarEstadoRed();
   route();
+  colaCargar(); // carga las cartas pendientes de envíos anteriores y reintenta si hay red
 })();

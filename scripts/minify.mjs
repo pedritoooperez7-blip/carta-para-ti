@@ -20,7 +20,8 @@ const ARCHIVOS = [
   ["docs/js/qr.js", "docs/js/qr.min.js", 3000],
   ["docs/js/modulos/escribir.js", "docs/js/modulos/escribir.min.js", 8000],
   ["docs/js/modulos/miscartas.js", "docs/js/modulos/miscartas.min.js", 6000],
-  ["docs/js/modulos/ajustes.js", "docs/js/modulos/ajustes.min.js", 3000]
+  ["docs/js/modulos/ajustes.js", "docs/js/modulos/ajustes.min.js", 3000],
+  ["docs/js/modulos/ayuda.js", "docs/js/modulos/ayuda.min.js", 3000]
 ];
 
 function minify([inputRel, outputRel, minFuente]) {
