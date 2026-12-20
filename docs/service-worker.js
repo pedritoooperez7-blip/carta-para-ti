@@ -1,7 +1,7 @@
 "use strict";
 
 const CACHE_PREFIX = "carta-para-ti-shell-";
-const CACHE_NAME = CACHE_PREFIX + "v16";
+const CACHE_NAME = CACHE_PREFIX + "v17";
 const MUSIC_CACHE = "carta-para-ti-music-v2";
 const API_CACHE_PREFIX = "carta-para-ti-sobres-v1-";
 const API_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -17,11 +17,11 @@ const PENDING_SYNC_TAG = "carta-enviar-pendientes";
 const SHELL_URLS = [
   "/",
   "/index.html",
-  "/css/app.css?v=15",
+  "/css/app.css?v=17",
   "/js/config.js?v=8",
-  "/js/tema.js?v=16",
-  "/js/caja.min.js?v=16",
-  "/js/app.min.js?v=16",
+  "/js/tema.js?v=17",
+  "/js/caja.min.js?v=17",
+  "/js/app.min.js?v=17",
   "/assets/favicon.svg?v=8",
   "/assets/apple-touch-icon.png?v=8",
   "/assets/icon-192.png?v=8",
@@ -34,11 +34,11 @@ const SHELL_URLS = [
 // Módulos y QR: solo se precargan con buena conexión (ver install). Con ahorro de datos / 2G-3G se
 // guardan en caché la primera vez que la página los pide (serveShellAsset), no antes.
 const LAZY_URLS = [
-  "/js/modulos/escribir.min.js?v=16",
-  "/js/modulos/miscartas.min.js?v=16",
-  "/js/modulos/ajustes.min.js?v=16",
-  "/js/modulos/ayuda.min.js?v=16",
-  "/js/qr.min.js?v=16"
+  "/js/modulos/escribir.min.js?v=17",
+  "/js/modulos/miscartas.min.js?v=17",
+  "/js/modulos/ajustes.min.js?v=17",
+  "/js/modulos/ayuda.min.js?v=17",
+  "/js/qr.min.js?v=17"
 ];
 function conexionAhorra() {
   const c = self.navigator && (self.navigator.connection || self.navigator.mozConnection || self.navigator.webkitConnection);

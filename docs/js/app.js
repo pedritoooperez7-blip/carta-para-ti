@@ -251,6 +251,33 @@
     return aplicarTema();
   }
 
+  // --- Tipografía (5 opciones) ---
+  var LETRA = "carta-letra"; // "actual" | "normal" | "clasica" | "manuscrita" | "serif-suave"
+  var LETRAS_VALIDAS = { actual: 1, normal: 1, clasica: 1, manuscrita: 1, "serif-suave": 1 };
+
+  function letraGuardada() {
+    try {
+      var l = localStorage.getItem(LETRA);
+      return LETRAS_VALIDAS[l] ? l : null;
+    } catch (e) { return null; }
+  }
+  function letraActual() { return letraGuardada() || "actual"; }
+  function aplicarLetra() {
+    var l = letraActual();
+    var clases = ["letra-actual", "letra-normal", "letra-clasica", "letra-manuscrita", "letra-serif-suave"];
+    if (document.body) {
+      for (var i = 0; i < clases.length; i++) {
+        document.body.classList.toggle(clases[i], clases[i] === "letra-" + l);
+      }
+    }
+    return l;
+  }
+  function elegirLetra(l) {
+    if (!LETRAS_VALIDAS[l]) return letraActual();
+    try { localStorage.setItem(LETRA, l); } catch (e) {}
+    return aplicarLetra();
+  }
+
   function guardarPreferenciaAhorro(valor) {
     try { localStorage.setItem(AHORRO_PREFERENCIA, valor); }
     catch (e) {}
@@ -1428,7 +1455,7 @@
   // Cada módulo (js/modulos/<nombre>.min.js) exporta CartaModulos[nombre].montar(core) → vistas.
   // Inicio y carta del destinatario siguen en este archivo: son el camino crítico y cargarlos aparte
   // añadiría un viaje extra en conexiones lentas.
-  var MODULOS_V = "16";
+  var MODULOS_V = "17";
   var modulosCargados = {};
   var modulosApi = {};
   function cargarModulo(nombre) {
@@ -1503,7 +1530,8 @@
       setSoyAdmin: function (v) { soyAdmin = v; },
       getModoAhorro: function () { return modoAhorro; },
       calidadConexion: calidadConexion,
-      tema: { actual: temaActual, guardado: temaGuardado, elegir: elegirTema }
+      tema: { actual: temaActual, guardado: temaGuardado, elegir: elegirTema },
+      letra: { actual: letraActual, elegir: elegirLetra, guardada: letraGuardada }
     };
   }
 
@@ -1664,7 +1692,11 @@
   if (btnReporte) btnReporte.addEventListener("click", abrirReporte);
 
   aplicarTema(); // clase tema-claro en <body> antes de la primera ruta
-  window.addEventListener("storage", function (ev) { if (ev.key === TEMA) aplicarTema(); }); // otra pestaña cambió el tema
+  aplicarLetra();
+  window.addEventListener("storage", function (ev) {
+    if (ev.key === TEMA) aplicarTema();
+    if (ev.key === LETRA) aplicarLetra();
+  }); // otra pestaña cambió el tema o la tipografía
   try {
     var mqClaro = window.matchMedia("(prefers-color-scheme: light)");
     var alCambiarSistema = function () { if (!temaGuardado()) aplicarTema(); }; // solo si el usuario no eligió

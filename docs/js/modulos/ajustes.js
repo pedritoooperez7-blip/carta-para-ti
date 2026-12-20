@@ -242,7 +242,7 @@
             celda(seguridad.sesionesActivas, "sesiones") +
             celda(seguridad.intentosFallidos24h, "fallos") +
             "</div>" +
-            '<p class="sub">Espacio: ' + esc(mbTxt) + " MB de " + esc(espacio.limiteVolumenMB || 500) + " MB (" + esc(espacio.porcentajeVolumen) + "%).</p>' +
+            '<p class="sub">Espacio: ' + esc(mbTxt) + " MB de " + esc(espacio.limiteVolumenMB || 500) + " MB (" + esc(espacio.porcentajeVolumen) + '%).</p>' +
             '<p class="pista">Actualizado ahora. Los fallos son intentos de entrada incorrectos en 24 h.</p>' +
             '<p class="cuando">Usuarios</p>' +
             '<p class="sub">' + esc(usuarios.length) + ' registrados · ' + esc(usuariosActivos) + ' con sesión vigente</p>' +
