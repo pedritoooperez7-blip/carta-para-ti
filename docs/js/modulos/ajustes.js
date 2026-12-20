@@ -5,7 +5,7 @@
   window.CartaModulos = window.CartaModulos || {};
   window.CartaModulos.ajustes = {
     nombre: "ajustes",
-    version: 16,
+    version: 17,
     montar: function (core) {
       "use strict";
       var $app = document.getElementById("app");
@@ -35,43 +35,105 @@
         else msg.textContent = core.tema.guardado() ? "" : "Ahora se usa el tema de tu teléfono. Elige uno para dejarlo fijo.";
       }
 
+      // Marca la tipografía activa.
+      function pintarLetra(avisar) {
+        if (!core.letra) return;
+        var actual = core.letra.actual();
+        var botones = $app.querySelectorAll(".opcion-letra");
+        for (var i = 0; i < botones.length; i++) {
+          botones[i].setAttribute("aria-pressed", botones[i].getAttribute("data-letra") === actual ? "true" : "false");
+        }
+        var msg = document.getElementById("letra-msg");
+        if (!msg) return;
+        if (avisar) {
+          var nombres = {
+            actual: "Tipografía actual (elegante)",
+            normal: "Tipografía normal",
+            clasica: "Tipografía clásica",
+            manuscrita: "Tipografía manuscrita",
+            "serif-suave": "Tipografía serif suave"
+          };
+          msg.textContent = (nombres[actual] || "Tipografía") + " activada.";
+        } else {
+          msg.textContent = "";
+        }
+      }
+
       function vistaAjustes() {
         var u = localStorage.getItem(USUARIO) || "";
         $app.innerHTML =
-          '<section class="pantalla"><p class="kicker">cuenta</p><h1>Ajustes</h1>' +
+          '<section class="pantalla pantalla-ajustes">' +
+          '<p class="kicker">cuenta</p><h1>Ajustes</h1>' +
           '<p class="sub">Sesión de ' + esc(u) + '</p>' +
-          '<p class="pista">El modo ahorro reduce animaciones y limita la carga de datos. Puedes activarlo o desactivarlo con el botón de la esquina superior izquierda.</p>' +
+
+          // --- Apariencia ---
+          '<div class="bloque-ajuste">' +
           '<h2 class="titulo-reporte">Apariencia</h2>' +
-          '<p class="sub">Elige cómo quieres ver la app. Se guarda en este dispositivo y el modo ahorro funciona igual con cualquiera de los dos.</p>' +
+          '<p class="sub">Tema y tipografía se guardan en este dispositivo.</p>' +
+
+          '<p class="etiqueta-ajuste">Tema</p>' +
           '<div class="selector-tema" role="group" aria-label="Tema de la app">' +
           '<button type="button" class="opcion-tema" data-tema="oscuro" aria-pressed="false">Tema oscuro</button>' +
           '<button type="button" class="opcion-tema" data-tema="claro" aria-pressed="false">Tema claro</button>' +
           '</div>' +
           '<p class="pista" id="tema-msg" role="status" aria-live="polite"></p>' +
+
+          '<p class="etiqueta-ajuste">Tipografía</p>' +
+          '<div class="selector-letra" role="group" aria-label="Tipografía de la app">' +
+          '<button type="button" class="opcion-letra" data-letra="actual" aria-pressed="false">Actual</button>' +
+          '<button type="button" class="opcion-letra" data-letra="normal" aria-pressed="false">Normal</button>' +
+          '<button type="button" class="opcion-letra" data-letra="clasica" aria-pressed="false">Clásica</button>' +
+          '<button type="button" class="opcion-letra" data-letra="manuscrita" aria-pressed="false">Manuscrita</button>' +
+          '<button type="button" class="opcion-letra" data-letra="serif-suave" aria-pressed="false">Serif suave</button>' +
+          '</div>' +
+          '<p class="pista" id="letra-msg" role="status" aria-live="polite"></p>' +
+          '<p class="pista">El modo ahorro reduce animaciones y datos. Se controla con el botón de la esquina superior izquierda.</p>' +
+          '</div>' +
+
+          // --- Llaves y seguridad ---
+          '<div class="bloque-ajuste">' +
           '<h2 class="titulo-reporte">Llaves y seguridad</h2>' +
-          '<p class="sub"><strong>No hay recuperación de contraseña.</strong> Si olvidas la contraseña de la cuenta, no podrás entrar de nuevo (no hay email ni SMS fiables asociados). Exporta tus llaves de cartas desde «Mis cartas» y guárdalas fuera de este dispositivo.</p>' +
+          '<p class="sub"><strong>No hay recuperación de contraseña.</strong> Si olvidas la contraseña de la cuenta, no podrás entrar de nuevo. Exporta tus llaves desde «Mis cartas» y guárdalas fuera de este dispositivo.</p>' +
           '<p class="pista">Las llaves de las cartas nunca están en el servidor: sin ellas el contenido cifrado no se puede leer.</p>' +
           '<div class="acciones acciones-compactas">' +
           '<a class="btn sec" href="#/mis-cartas">Ir a Mis cartas (exportar llaves)</a>' +
           '</div>' +
-          '<h2 class="titulo-reporte">Datos y retención</h2>' +
-          '<p class="sub">El servidor guarda paquetes cifrados, metadatos (destinatario, fecha de apertura, usuario) y sesiones. Puedes borrar cada carta en «Mis cartas». Si borras la cuenta, se eliminan de forma permanente tu usuario, sesiones y todas tus cartas cifradas. Esta acción no se puede deshacer.</p>' +
+          '</div>' +
+
+          // --- Datos y cuenta ---
+          '<div class="bloque-ajuste">' +
+          '<h2 class="titulo-reporte">Datos y cuenta</h2>' +
+          '<p class="sub">El servidor guarda paquetes cifrados, metadatos y sesiones. Puedes borrar cada carta en «Mis cartas». Si borras la cuenta, se eliminan de forma permanente tu usuario, sesiones y todas tus cartas cifradas. Esta acción no se puede deshacer.</p>' +
           '<div class="acciones acciones-compactas">' +
           '<button type="button" class="btn sec btn-borrar-cuenta" id="borrar-cuenta">Borrar mi cuenta</button>' +
           '</div>' +
           '<p class="pista" id="cuenta-msg" role="alert" aria-live="assertive" hidden></p>' +
-          '<h2 class="titulo-reporte">Ayuda y sugerencias</h2>' +
-          '<p class="sub">Cuéntanos si algo no funciona o comparte una idea para mejorar la web. El mensaje se abre en WhatsApp hacia el autor del proyecto; no envía el contenido de ninguna carta al servidor.</p>' +
+          '</div>' +
+
+          // --- Ayuda y contacto ---
+          '<div class="bloque-ajuste">' +
+          '<h2 class="titulo-reporte">Ayuda y contacto</h2>' +
+          '<p class="sub">Cuéntanos si algo no funciona o comparte una idea. El mensaje se abre en WhatsApp hacia el autor; no envía el contenido de ninguna carta al servidor.</p>' +
           '<div class="acciones acciones-ajustes">' +
           '<a class="btn" href="#/ayuda">Cómo funciona (ayuda)</a>' +
           '<a class="btn sec" href="#/panel">Panel</a>' +
           '<button class="btn sec btn-ajustes-contacto" id="ajustes-reporte" type="button"><span class="icono-ajustes" aria-hidden="true">!</span><span>Reportar un problema</span></button>' +
           '<button class="btn sec btn-ajustes-contacto" id="ajustes-idea" type="button"><span class="icono-ajustes" aria-hidden="true">✦</span><span>Enviar una idea</span></button>' +
           '</div>' +
+          '</div>' +
+
+          // --- Sesión ---
+          '<div class="bloque-ajuste bloque-ajuste-final">' +
           '<div class="acciones">' +
           '<button class="sec" id="salir" type="button">Cerrar sesión</button>' +
-          '</div></section>';
+          '</div>' +
+          '</div>' +
+
+          '</section>';
+
         pintarTema(false);
+        pintarLetra(false);
+
         var opcionesTema = $app.querySelectorAll(".opcion-tema");
         for (var i = 0; i < opcionesTema.length; i++) {
           opcionesTema[i].addEventListener("click", function (ev) {
@@ -79,6 +141,15 @@
             pintarTema(true);
           });
         }
+
+        var opcionesLetra = $app.querySelectorAll(".opcion-letra");
+        for (var j = 0; j < opcionesLetra.length; j++) {
+          opcionesLetra[j].addEventListener("click", function (ev) {
+            if (core.letra) core.letra.elegir(ev.currentTarget.getAttribute("data-letra"));
+            pintarLetra(true);
+          });
+        }
+
         document.getElementById("ajustes-reporte").addEventListener("click", abrirReporte);
         document.getElementById("ajustes-idea").addEventListener("click", abrirIdea);
         document.getElementById("salir").addEventListener("click", function () {
@@ -95,6 +166,7 @@
           core.setSoyAdmin(false);
           location.hash = "#/";
         });
+
         var btnBorrar = document.getElementById("borrar-cuenta");
         var msgCuenta = document.getElementById("cuenta-msg");
         if (btnBorrar) {
@@ -170,7 +242,7 @@
             celda(seguridad.sesionesActivas, "sesiones") +
             celda(seguridad.intentosFallidos24h, "fallos") +
             "</div>" +
-            '<p class="sub">Espacio: ' + esc(mbTxt) + " MB de " + esc(espacio.limiteVolumenMB || 500) + " MB (" + esc(espacio.porcentajeVolumen) + "%).</p>" +
+            '<p class="sub">Espacio: ' + esc(mbTxt) + " MB de " + esc(espacio.limiteVolumenMB || 500) + " MB (" + esc(espacio.porcentajeVolumen) + "%).</p>' +
             '<p class="pista">Actualizado ahora. Los fallos son intentos de entrada incorrectos en 24 h.</p>' +
             '<p class="cuando">Usuarios</p>' +
             '<p class="sub">' + esc(usuarios.length) + ' registrados · ' + esc(usuariosActivos) + ' con sesión vigente</p>' +
