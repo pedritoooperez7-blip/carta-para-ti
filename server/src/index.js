@@ -2,7 +2,7 @@ import express from "express";
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
 import helmet from "helmet";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { pool, initDb } from "./db.js";
 import { bootstrap } from "./bootstrap.js";
 
@@ -20,8 +20,31 @@ app.disable("x-powered-by");
 // Railway pone un solo proxy delante. Con 1, req.ip es la del cliente, no la del proxy.
 app.set("trust proxy", 1);
 
+// CSP: scripts/styles/img/connect limitados a self + API de producción.
+// connect-src incluye el origen de la API y 'self' (SPA puede llamar relative o absolute).
 app.use(helmet({
-  contentSecurityPolicy: false,
+  contentSecurityPolicy: {
+    useDefaults: true,
+    directives: {
+      "default-src": ["'self'"],
+      "script-src": ["'self'"],
+      "style-src": ["'self'", "'unsafe-inline'"], // estilos inline mínimos del SPA
+      "img-src": ["'self'", "data:", "blob:"],
+      "media-src": ["'self'", "blob:"],
+      "font-src": ["'self'"],
+      "connect-src": [
+        "'self'",
+        "https://carta-para-ti-production.up.railway.app",
+        "https://carta-para-ti-web-production.up.railway.app"
+      ],
+      "worker-src": ["'self'"],
+      "manifest-src": ["'self'"],
+      "object-src": ["'none'"],
+      "base-uri": ["'self'"],
+      "form-action": ["'self'"],
+      "frame-ancestors": ["'none'"]
+    }
+  },
   crossOriginEmbedderPolicy: false
 }));
 
@@ -335,6 +358,14 @@ app.post("/api/cartas", auth, wrap(async (req, res) => {
   res.status(201).json({ id });
 }));
 
+app.delete("/api/cuenta", auth, wrap(async (req, res) => {
+  // Borra la cuenta y, por CASCADE, sesiones, cartas y fotos asociadas.
+  // Los paquetes cifrados dejan de existir; las llaves nunca estuvieron en el servidor.
+  const r = await pool.query("delete from usuarios where id = $1", [req.usuario.id]);
+  if (r.rowCount === 0) return res.status(404).json({ error: "no_existe" });
+  res.json({ ok: true });
+}));
+
 app.delete("/api/cartas/:id", auth, wrap(async (req, res) => {
   if (!ID_VALIDO.test(req.params.id)) return res.status(404).json({ error: "no_existe" });
   // Solo cartas propias.
@@ -374,4 +405,19 @@ async function main() {
   await bootstrap();
   app.listen(PORT, () => console.log(`API lista en el puerto ${PORT}`));
 }
-main().catch((e) => { console.error(e); process.exit(1); });
+
+// Solo arranca el servidor (y toca la base de datos real) cuando este archivo
+// se ejecuta directamente (`node src/index.js` / `npm start`). Los tests de
+// integración importan `app` con un pool en memoria y nunca llegan aquí.
+const esPuntoDeEntrada = (() => {
+  try {
+    return process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+  } catch {
+    return false;
+  }
+})();
+if (esPuntoDeEntrada) {
+  main().catch((e) => { console.error(e); process.exit(1); });
+}
+
+export { app };

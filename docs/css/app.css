@@ -26,7 +26,7 @@
   --fondo2: #1a0c14;
   --panel: rgba(36, 18, 28, 0.85);
   --texto: #f7ebe8;
-  --suave: #c4a0b0;
+  --suave: #d4b4c2; /* contraste mejorado sobre fondo oscuro */
   --acento: #e8a0b8;
   --acento2: #d4a574;
   --borde: rgba(232, 160, 184, 0.22);
@@ -1085,3 +1085,36 @@ body.modo-ahorro *::after {
   background: rgba(255, 155, 176, 0.12) !important;
 }
 
+
+.checklist-llave {
+  margin: 0.8rem 0 1rem;
+  padding-left: 1.4rem;
+  text-align: left;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  color: rgba(255, 230, 240, 0.92);
+}
+.checklist-llave li { margin: 0.25rem 0; }
+.aviso-critico { color: #ffc9d6; }
+.aviso-post-creacion .dato { word-break: break-all; }
+
+/* Accesibilidad: foco visible y contraste */
+.btn:focus-visible,
+.sec:focus-visible,
+button:focus-visible,
+a.btn:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 3px;
+}
+.sobre:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 4px;
+}
+.fallo[role="alert"],
+.fallo:not([hidden]) {
+  color: #ffb0c0;
+}
+
+/* QR de la llave (post-creación) */
+.qr-llave { margin: .75rem 0; text-align: center; }
+.qr-llave svg { max-width: 100%; height: auto; background: #fff; padding: .25rem; border-radius: .5rem; }

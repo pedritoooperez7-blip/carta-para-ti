@@ -1,7 +1,7 @@
 "use strict";
 
 const CACHE_PREFIX = "carta-para-ti-shell-";
-const CACHE_NAME = CACHE_PREFIX + "v9";
+const CACHE_NAME = CACHE_PREFIX + "v13";
 const MUSIC_CACHE = "carta-para-ti-music-v2";
 const API_CACHE_PREFIX = "carta-para-ti-sobres-v1-";
 const API_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -13,15 +13,19 @@ const PENDING_ACTIONS_STORE = "acciones";
 const SHELL_URLS = [
   "/",
   "/index.html",
-  "/css/app.css?v=9",
+  "/css/app.css?v=12",
   "/js/config.js?v=8",
-  "/js/caja.js?v=8",
-  "/js/app.js?v=9",
+  "/js/caja.min.js?v=13",
+  "/js/app.min.js?v=13",
+  "/js/modulos/escribir.min.js?v=13",
+  "/js/modulos/miscartas.min.js?v=13",
+  "/js/modulos/ajustes.min.js?v=13",
+  "/js/qr.min.js?v=13",
   "/assets/favicon.svg?v=8",
   "/assets/apple-touch-icon.png?v=8",
   "/assets/icon-192.png?v=8",
   "/assets/icon-512.png?v=8",
-  "/assets/site.webmanifest?v=8",
+  "/assets/site.webmanifest?v=9",
   "/assets/fonts/cormorant-garamond-latin.woff2?v=8",
   "/assets/fonts/cormorant-garamond-italic-latin.woff2?v=8",
   "/assets/fonts/great-vibes-latin.woff2?v=8"
@@ -194,7 +198,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (url.pathname === "/assets/musica.mp3" || url.pathname.endsWith("/musica.mp3")) {
+  if (url.pathname.endsWith("/musica.mp3") || url.pathname.endsWith("/musica-ligera.mp3")) {
     event.respondWith(serveMusic(event, request));
     return;
   }

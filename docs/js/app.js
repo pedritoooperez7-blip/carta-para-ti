@@ -10,6 +10,7 @@
   var AHORRO_PREFERENCIA = "carta-ahorro-manual";
   var MUSICA_PREFERENCIA = "carta-musica-desactivada";
   var MUSICA_SRC = "assets/musica.mp3?v=8";
+  var MUSICA_LIGERA_SRC = "assets/musica-ligera.mp3?v=1"; // ~0,6 MB (la normal pesa ~1,6 MB)
   var $app = document.getElementById("app");
   var $nav = document.getElementById("nav");
   var offset = 0;
@@ -29,6 +30,64 @@
   }
   function ahora() { return Date.now() + offset; }
   function sesion() { return localStorage.getItem(TOKEN); }
+
+  function feedbackRed(texto) {
+    var el = document.getElementById("network-status");
+    if (!el) return;
+    if (!texto) {
+      actualizarEstadoRed();
+      return;
+    }
+    el.hidden = false;
+    el.textContent = texto;
+  }
+
+  /** Traduce códigos de API / red a frases en español para el usuario. */
+  /** Error con texto ya pensado para el usuario: mensajeUsuario lo muestra tal cual. */
+  function errorUsuario(texto) {
+    var e = new Error(texto);
+    e.usuario = true;
+    return e;
+  }
+
+  function mensajeUsuario(e) {
+    if (!e) return "Algo salió mal. Inténtalo de nuevo.";
+    if (e.usuario) return e.message;
+    var m = e.message || "";
+    if (m === "Failed to fetch") {
+      return navigator.onLine === false
+        ? "Estás sin conexión. Comprueba tu internet e inténtalo de nuevo."
+        : "No se pudo conectar. Revisa tu conexión e inténtalo de nuevo.";
+    }
+    var mapa = {
+      espera: "Demasiados intentos. Espera unos minutos e inténtalo de nuevo.",
+      datos: "Usuario o contraseña incorrectos.",
+      no_sesion: "Tu sesión caducó. Vuelve a entrar.",
+      no_existe: "No se encontró lo que buscabas.",
+      cerrada: "Esta carta aún no se puede abrir.",
+      destinatario: "Revisa el nombre del destinatario.",
+      fecha: "La fecha de apertura no es válida.",
+      whatsapp: "El número de WhatsApp no es válido (8 a 15 dígitos).",
+      grande: "La carta es demasiado grande. Quita fotos o usa otras más ligeras.",
+      sobre: "No se pudo preparar el contenido cifrado. Inténtalo de nuevo.",
+      fotos: "Hubo un problema con las fotos. Prueba con menos o más pequeñas.",
+      usuario: "El nombre de usuario no es válido.",
+      corta: "La contraseña es demasiado corta (mínimo 8 caracteres).",
+      no_disponible: "Ese nombre de usuario ya está en uso.",
+      prohibido: "No tienes permiso para esta acción.",
+      interno: "Error interno del servidor. Inténtalo más tarde.",
+      foto_invalida: "No se pudo leer una de las fotos. Elige JPG o PNG.",
+      foto_grande: "Una foto es demasiado pesada. Prueba con otra."
+    };
+    if (mapa[m]) return mapa[m];
+    if (e.status === 429) return mapa.espera;
+    if (e.status === 401) return mapa.datos;
+    if (e.status === 404) return mapa.no_existe;
+    if (e.status === 413) return mapa.grande;
+    if (e.status >= 500) return "El servidor no respondió bien. Inténtalo de nuevo en un momento.";
+    // Cualquier otro texto técnico (códigos, mensajes en inglés) no se muestra tal cual.
+    return "No se pudo completar la acción. Inténtalo de nuevo.";
+  }
 
   function api(path, opts) {
     opts = opts || {};
@@ -65,14 +124,25 @@
             var e = new Error((data && data.error) || ("http_" + r.status));
             e.status = r.status;
             e.data = data;
-            if (r.status >= 500 && n + 1 < intentos) return esperar(n).then(function () { return una(n + 1); });
+            if (r.status >= 500 && n + 1 < intentos) {
+              feedbackRed("Reintentando… (" + (n + 2) + "/" + intentos + ")");
+              return esperar(n).then(function () { return una(n + 1); });
+            }
+            feedbackRed(null);
             throw e;
           }
+          feedbackRed(null);
           return data;
         });
       }, function (err) {
         if (timer) clearTimeout(timer);
-        if (n + 1 < intentos) return esperar(n).then(function () { return una(n + 1); });
+        if (n + 1 < intentos) {
+          feedbackRed(navigator.onLine === false
+            ? "Sin conexión. Reintentando…"
+            : "Reintentando… (" + (n + 2) + "/" + intentos + ")");
+          return esperar(n).then(function () { return una(n + 1); });
+        }
+        feedbackRed(null);
         var red = new Error("Failed to fetch");
         red.cause = err;
         throw red;
@@ -208,20 +278,38 @@
     }
   }
 
+  /** Versión ligera de la música si hay ahorro, saveData o conexión lenta; si no, la normal. */
+  function srcMusica() {
+    var cal = {};
+    try { cal = calidadConexion(); } catch (e) {}
+    return (modoAhorro || cal.saveData || cal.lenta) ? MUSICA_LIGERA_SRC : MUSICA_SRC;
+  }
+
   function asegurarMusica() {
     var audio = document.getElementById("musica");
     if (!audio) return null;
+    // No precargar el MP3 (~1,6 MB) en modo ahorro, saveData o conexión lenta.
     if (!audio.getAttribute("src")) {
-      audio.src = MUSICA_SRC;
-      audio.load();
+      var cal = calidadConexion();
+      if (!modoAhorro && !cal.saveData && !cal.lenta) {
+        audio.src = srcMusica();
+        audio.load();
+      }
     }
     return audio;
   }
   function intentarMusica(activacionUsuario) {
     if (activacionUsuario) guardarPreferenciaMusica(false);
     else if (preferenciaMusicaDesactivada()) return Promise.resolve(false);
-    var audio = asegurarMusica();
+    // En ahorro solo si el usuario pulsó el botón explícitamente.
+    if (!activacionUsuario && modoAhorro) return Promise.resolve(false);
+    var audio = document.getElementById("musica");
     if (!audio) return Promise.resolve(false);
+    // Carga bajo demanda solo cuando el usuario la pide (o no estamos en ahorro).
+    if (!audio.getAttribute("src")) {
+      audio.src = srcMusica();
+      audio.load();
+    }
     musicaPendiente = true;
     return Promise.resolve().then(function () { return audio.play(); }).then(function () {
       musicaPendiente = false;
@@ -252,11 +340,20 @@
   function cuenta(el, fecha, alLlegar) {
     var f = new Date(fecha).getTime();
     var h = null;
+    // En modo ahorro o conexión lenta/saveData no actualizamos cada segundo.
+    var intervalo = 1000;
+    try {
+      var cal = calidadConexion();
+      if (modoAhorro || cal.lenta || cal.saveData) intervalo = 30000;
+    } catch (e) {}
     function pintar(ms) {
       var s = Math.floor(ms / 1000);
       var dias = Math.floor(s / 86400), hrs = Math.floor(s % 86400 / 3600),
           min = Math.floor(s % 3600 / 60), seg = s % 60;
-      el.innerHTML = [[dias, "días"], [hrs, "horas"], [min, "minutos"], [seg, "segundos"]]
+      var partes = intervalo >= 10000
+        ? [[dias, "días"], [hrs, "horas"], [min, "minutos"]]
+        : [[dias, "días"], [hrs, "horas"], [min, "minutos"], [seg, "segundos"]];
+      el.innerHTML = partes
         .map(function (p) { return "<div><b>" + String(p[0]).padStart(2, "0") + "</b><span>" + p[1] + "</span></div>"; })
         .join("");
     }
@@ -274,18 +371,14 @@
       el.innerHTML = '<p class="sub">Ya se pueden abrir</p>';
       return function () {};
     }
-    h = setInterval(tick, 1000);
+    h = setInterval(tick, intervalo);
     tick();
     return function () { clearInterval(h); };
   }
 
   function errorHTML(e) {
-    var msg = e && e.message === "Failed to fetch"
-      ? (navigator.onLine === false
-        ? "Estás sin conexión. Comprueba tu internet e inténtalo de nuevo."
-        : "No se pudo conectar ahora. Revisa tu conexión e inténtalo de nuevo.")
-      : (e && e.message) || "Algo salió mal.";
-    return '<section class="pantalla"><h1>Vaya</h1><p class="sub">' + esc(msg) + '</p><div class="acciones"><a class="btn" href="#/">Volver</a></div></section>';
+    var msg = mensajeUsuario(e);
+    return '<section class="pantalla"><h1>Vaya</h1><p class="sub" role="alert">' + esc(msg) + '</p><div class="acciones"><a class="btn" href="#/">Volver</a></div></section>';
   }
 
   function asegurarAdmin() {
@@ -486,7 +579,7 @@
       '<section class="pantalla"><p class="kicker">cuenta</p><h1>Entrar</h1>' +
       '<form id="f" class="form"><label>Usuario<input name="usuario" autocomplete="username" required maxlength="60"></label>' +
       '<label>Contraseña<input name="clave" type="password" autocomplete="current-password" required maxlength="200"></label>' +
-      '<p class="fallo" id="err" hidden></p><button type="submit">Entrar</button></form>' +
+      '<p class="fallo" id="err" role="alert" aria-live="assertive" hidden></p><button type="submit">Entrar</button></form>' +
       '<p class="ayuda-enlace"><a href="#/registro">Crear una cuenta</a></p></section>';
     document.getElementById("f").addEventListener("submit", function (e) {
       e.preventDefault();
@@ -514,7 +607,7 @@
       '<p class="aviso">Si pierdes el teléfono o borras los datos del navegador, tus cartas cifradas no se pueden recuperar.</p>' +
       '<form id="f" class="form"><label>Usuario<input name="usuario" autocomplete="username" required maxlength="60"></label>' +
       '<label>Contraseña (mínimo 8)<input name="clave" type="password" autocomplete="new-password" required minlength="8" maxlength="200"></label>' +
-      '<p class="fallo" id="err" hidden></p><button type="submit">Crear cuenta</button></form>' +
+      '<p class="fallo" id="err" role="alert" aria-live="assertive" hidden></p><button type="submit">Crear cuenta</button></form>' +
       '<p class="ayuda-enlace"><a href="#/entrar">Ya tengo cuenta</a></p></section>';
     document.getElementById("f").addEventListener("submit", function (e) {
       e.preventDefault();
@@ -560,7 +653,7 @@
       }
       return pedirLlave(id, m);
     }, function (e) {
-      if (e.status === 404) throw new Error("Esta carta no existe o el enlace está mal.");
+      if (e.status === 404) throw errorUsuario("Esta carta no existe o el enlace está mal.");
       throw e;
     });
   }
@@ -568,6 +661,7 @@
   function pantallaEspera(m, id) {
     $nav.hidden = true;
     var autor = String((m && m.autor) || "").trim();
+    var enlace = enlaceCarta(id);
     $app.innerHTML =
       '<section class="pantalla pantalla-espera">' +
       '<p class="kicker">con amor</p>' +
@@ -577,9 +671,19 @@
       '<p class="cuando">La puedes abrir en</p>' +
       '<div class="cuenta" id="cuenta"></div>' +
       '<p class="abre">' + esc(textoCuba(m.abre_en)) + "</p>" +
-      '<p class="pista espera-ayuda">Hasta esa fecha solo verás esta pantalla. Cuando llegue el momento, introduce la llave que te enviaron para leer la carta.</p>' +
+      '<p class="pista espera-ayuda">Guarda este enlace (o anótalo). No necesitas crear una cuenta. Cuando llegue la fecha, vuelve a abrir el mismo enlace e introduce la llave que te enviaron por otro medio. Hasta entonces solo verás esta pantalla.</p>' +
+      '<p class="pista"><button type="button" class="btn sec" id="copiar-enlace-espera">Copiar enlace</button></p>' +
+      '<p class="pista" id="copiado-espera" hidden></p>' +
       '</section>';
     limpiar = cuenta(document.getElementById("cuenta"), m.abre_en, function () { route(); });
+    var btn = document.getElementById("copiar-enlace-espera");
+    var aviso = document.getElementById("copiado-espera");
+    if (btn) {
+      btn.addEventListener("click", function () {
+        aviso.hidden = false;
+        copiarTexto(enlace, aviso, "Enlace copiado. Guárdalo y vuelve cuando llegue la fecha.");
+      });
+    }
   }
 
   var fallidos = 0;
@@ -597,7 +701,7 @@
       '<p class="pista-crema">La fecha de apertura ya llegó. Introduce la llave que te enviaron para leer la carta.</p>' +
       '<div class="linea-crema"></div>' +
       '<input name="llave" class="input-palabra" required maxlength="80" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="" aria-label="Clave">' +
-      '<p class="fallo" id="err" hidden>Esa clave no abre esta carta.</p>' +
+      '<p class="fallo" id="err" role="alert" aria-live="assertive" hidden>Esa clave no abre esta carta.</p>' +
       '<button type="submit" class="btn-abrir-crema" id="abrir">Abrir</button>' +
       "</form></div></div>";
     if (sesion()) {
@@ -688,85 +792,6 @@
     });
   }
 
-  function comprimirImagen(fuente) {
-    var w0 = fuente.naturalWidth || fuente.width;
-    var h0 = fuente.naturalHeight || fuente.height;
-    if (!w0 || !h0) throw new Error("foto_invalida");
-    var escala = Math.min(1, 960 / Math.max(w0, h0));
-    var tw = Math.max(1, Math.round(w0 * escala));
-    var th = Math.max(1, Math.round(h0 * escala));
-    var canvas = document.createElement("canvas");
-    var ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("foto_invalida");
-    var calidad = 0.68;
-    var tipo = "image/webp";
-    var data = "";
-    for (var i = 0; i < 8; i++) {
-      canvas.width = tw;
-      canvas.height = th;
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, tw, th);
-      ctx.drawImage(fuente, 0, 0, tw, th);
-      try { data = canvas.toDataURL(tipo, calidad); }
-      catch (e) {
-        if (tipo === "image/webp") {
-          tipo = "image/jpeg";
-          continue;
-        }
-        throw new Error("foto_invalida");
-      }
-      if (tipo === "image/webp" && data.indexOf("data:image/webp") !== 0) {
-        tipo = "image/jpeg";
-        continue;
-      }
-      if (data && data.indexOf("data:image/") === 0 && data.length <= 120000) return data;
-      if (calidad > 0.52) calidad = Math.round((calidad - 0.08) * 100) / 100;
-      else {
-        tw = Math.max(480, Math.round(tw * 0.75));
-        th = Math.max(480, Math.round(th * 0.75));
-        calidad = 0.60;
-      }
-    }
-    if (data && data.indexOf("data:image/") === 0 && data.length <= 180000) return data;
-    throw new Error("foto_grande");
-  }
-
-  function resizeConImage(file) {
-    return new Promise(function (resolve, reject) {
-      var url = URL.createObjectURL(file);
-      var img = new Image();
-      var listo = false;
-      function terminar(fn, val) {
-        if (listo) return;
-        listo = true;
-        clearTimeout(timer);
-        URL.revokeObjectURL(url);
-        img.onload = img.onerror = null;
-        img.src = "";
-        fn(val);
-      }
-      var timer = setTimeout(function () { terminar(reject, new Error("foto_invalida")); }, 25000);
-      img.onload = function () {
-        try { terminar(resolve, comprimirImagen(img)); }
-        catch (e) { terminar(reject, e && e.message ? e : new Error("foto_invalida")); }
-      };
-      img.onerror = function () { terminar(reject, new Error("foto_invalida")); };
-      img.src = url;
-    });
-  }
-
-  function resizeImagen(file) {
-    if (!file || !file.size) return Promise.reject(new Error("foto_invalida"));
-    if (file.size > 30 * 1024 * 1024) return Promise.reject(new Error("foto_grande"));
-    if (window.createImageBitmap) {
-      return createImageBitmap(file).then(function (bmp) {
-        try { return comprimirImagen(bmp); }
-        finally { if (bmp.close) bmp.close(); }
-      }, function () { return resizeConImage(file); });
-    }
-    return resizeConImage(file);
-  }
-
   function cubaAISO(valor) {
     var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(valor || "");
     if (!m) return null;
@@ -802,459 +827,124 @@
     return Promise.resolve();
   }
 
-  function vistaEscribir() {
-    $app.innerHTML =
-      '<section class="pantalla"><p class="kicker">nueva</p><h1>Escribir una carta</h1>' +
-      '<form id="f" class="form">' +
-      '<label>Para<input name="destinatario" maxlength="60" required></label>' +
-      '<label>Tu carta<textarea name="texto" maxlength="1500" rows="10" required></textarea></label>' +
-      '<label>Fotos (hasta 4)<input name="fotos" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple></label>' +
-      '<p class="pista" id="fotos-nota">En el iPhone se convierten a JPG. Se reducen aquí antes de subir.</p>' +
-      '<label>Tu WhatsApp para las respuestas (opcional)<input name="whatsapp" inputmode="tel" maxlength="20" placeholder="53 + número"></label>' +
-      '<label>Llave<div class="fila"><input name="llave" minlength="8" maxlength="80" required>' +
-      '<button type="button" class="sec" id="gen">Generar</button></div></label>' +
-      '<p class="pista">La llave no se guarda en el servidor. Mándasela tú a la persona por separado.</p>' +
-      '<label>Abrir el (hora de Cuba)<input type="datetime-local" name="abrir" required></label>' +
-      '<p class="pista">Debes elegir la fecha y hora en que se podrá abrir la carta.</p>' +
-      '<button type="button" class="btn sec" id="ver-preview" aria-expanded="false">Ver vista previa</button>' +
-      '<div id="editor-preview" class="editor-preview" hidden></div>' +
-      '<p class="fallo" id="err" hidden></p><button type="submit">Crear carta</button></form>' +
-      '<div id="listo"></div></section>';
-    var form = document.getElementById("f");
-    var preview = document.getElementById("editor-preview");
-    var btnPreview = document.getElementById("ver-preview");
-    var archivosPreview = [];
-    var fotosPreview = [];
-    var genPreview = 0;
-    var cargandoPreview = false;
-    function htmlPreview(cargando) {
-      var nombre = form.destinatario.value.trim();
-      var parrafos = form.texto.value.split(/\n+/).map(function (p) { return p.trim(); }).filter(Boolean);
-      var autor = localStorage.getItem(USUARIO) || "";
-      var fecha = form.abrir.value ? form.abrir.value.replace("T", " · ") + " (hora de Cuba)" : "";
-      var fotosHtml = "";
-      if (cargando) fotosHtml = '<p class="pista">Preparando las fotos…</p>';
-      else if (fotosPreview.length) {
-        fotosHtml = '<div class="fotos-carta">' + fotosPreview.map(function (url) {
-          return '<img alt="" src="' + url + '">';
-        }).join("") + "</div>";
+
+  var BORRADOR_KEY = "carta-borrador";
+  var borradorTimer = null;
+
+  function leerBorrador() {
+    try {
+      var raw = sessionStorage.getItem(BORRADOR_KEY);
+      if (!raw) return null;
+      var b = JSON.parse(raw);
+      if (!b || (Date.now() - (b.ts || 0)) > 7 * 24 * 60 * 60 * 1000) {
+        sessionStorage.removeItem(BORRADOR_KEY);
+        return null;
       }
-      preview.innerHTML =
-        '<p class="pista preview-nota">Esta vista solo aparece aquí; la carta cifrada se enviará cuando pulses “Crear carta”.</p>' +
-        '<article class="carta-abierta preview-carta">' +
-        '<p class="kicker-carta">una carta</p>' +
-        '<h2 class="titulo-carta">' + esc(nombre ? "Para " + nombre : "Tu carta") + "</h2>" +
-        (fecha ? '<p class="fecha-carta">' + esc(fecha) + "</p>" : "") +
-        '<div class="regla-carta"></div>' +
-        fotosHtml +
-        '<div class="cuerpo-carta">' + (parrafos.length ? parrafos.map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("") : '<p class="preview-vacio">Tu mensaje aparecerá aquí.</p>') + "</div>" +
-        '<div class="cierre-carta"><p class="firma-carta">' + (autor ? 'Con amor de <span class="firma-nombre">' + esc(autor) + "</span>" : "Con amor") + "</p></div>" +
-        "</article>" +
-        (form.fotos.files && form.fotos.files.length > 4 ? '<p class="pista">Solo se mostrarán las primeras cuatro fotos.</p>' : "");
-    }
-    function pintarPreview() {
-      if (preview.hidden) return;
-      var archivos = Array.prototype.slice.call(form.fotos.files || []).slice(0, 4);
-      var iguales = archivos.length === archivosPreview.length &&
-        archivos.every(function (file, i) { return file === archivosPreview[i]; });
-      if (iguales) { htmlPreview(cargandoPreview); return; }
-      archivosPreview = archivos;
-      fotosPreview = [];
-      var ticket = ++genPreview;
-      if (!archivos.length) { cargandoPreview = false; htmlPreview(false); return; }
-      cargandoPreview = true;
-      htmlPreview(true);
-      var chain = Promise.resolve();
-      var salidas = [];
-      var fallos = 0;
-      archivos.forEach(function (file) {
-        chain = chain.then(function () {
-          return resizeImagen(file).then(function (data) { salidas.push(data); }, function () { fallos++; });
-        });
-      });
-      chain.then(function () {
-        if (ticket !== genPreview) return;
-        cargandoPreview = false;
-        fotosPreview = salidas;
-        if (preview.hidden) return;
-        htmlPreview(false);
-        if (!fallos) return;
-        var aviso = document.createElement("p");
-        aviso.className = "pista";
-        aviso.textContent = fallos === 1
-          ? "Una foto no se pudo previsualizar. Prueba con JPG o PNG."
-          : fallos + " fotos no se pudieron previsualizar. Prueba con JPG o PNG.";
-        preview.appendChild(aviso);
-      });
-    }
-    btnPreview.addEventListener("click", function () {
-      preview.hidden = !preview.hidden;
-      btnPreview.setAttribute("aria-expanded", String(!preview.hidden));
-      btnPreview.textContent = preview.hidden ? "Ver vista previa" : "Ocultar vista previa";
-      if (!preview.hidden) pintarPreview();
-      else {
-        genPreview++;
-        cargandoPreview = false;
-        if (!fotosPreview.length) archivosPreview = [];
-      }
-    });
-    form.addEventListener("input", pintarPreview);
-    document.querySelector('[name=fotos]').addEventListener("change", pintarPreview);
-    limpiar = function () { genPreview++; };
-    document.getElementById("gen").addEventListener("click", function () {
-      document.querySelector('[name=llave]').value = Caja.generarLlave();
-    });
-    document.querySelector('[name=fotos]').addEventListener("change", function (ev) {
-      var nota = document.getElementById("fotos-nota");
-      var n = ev.target.files ? ev.target.files.length : 0;
-      if (!nota) return;
-      if (!n) nota.textContent = "En el iPhone se convierten a JPG. Se reducen aquí antes de subir.";
-      else if (n > 4) nota.textContent = "Elegiste " + n + ". Solo se suben las 4 primeras.";
-      else nota.textContent = n + (n === 1 ? " foto lista para subir." : " fotos listas para subir.");
-    });
-    document.getElementById("f").addEventListener("submit", function (e) {
-      e.preventDefault();
-      var f = e.target, err = document.getElementById("err");
-      err.hidden = true;
-      var llave = Caja.normalizarLlave(f.llave.value);
-      if (llave.length < 8) { err.textContent = "La llave debe tener al menos 8 caracteres."; err.hidden = false; return; }
-      var abrir = cubaAISO(f.abrir.value);
-      if (!abrir) { err.textContent = "Debes elegir la fecha y hora de apertura."; err.hidden = false; return; }
-      var archivos = Array.prototype.slice.call(f.fotos.files || []).slice(0, 4);
-      var texto = f.texto.value.trim();
-      if (!texto) { err.textContent = "Escribe algo."; err.hidden = false; return; }
-      var parrafos = texto.split(/\n+/).map(function (p) { return p.trim(); }).filter(Boolean);
-      var datos = { titulo: "Para " + f.destinatario.value.trim(), parrafos: parrafos, autor: localStorage.getItem(USUARIO) || "" };
-      var boton = f.querySelector('[type=submit]');
-      var progreso = document.getElementById("listo");
-      boton.disabled = true; boton.textContent = "Creando…";
-      progreso.hidden = false;
-      function setProg(pct, txt) {
-        progreso.innerHTML = "<p class=\"sub\">" + txt + "</p><progress max=\"100\" value=\"" + pct + "\"></progress>";
-      }
-      setProg(8, archivos.length ? "Procesando fotos…" : "Preparando…");
-      var totalFotos = archivos.length;
-      var prepProm = Caja.preparar(llave);
-      var chain = prepProm.then(function (prep) {
-        var fotosCifradas = [];
-        var paso = Promise.resolve();
-        archivos.forEach(function (file, idx) {
-          paso = paso.then(function () {
-            setProg(10 + Math.round((idx / Math.max(totalFotos, 1)) * 55), "Procesando foto " + (idx + 1) + " de " + totalFotos + "…");
-            return resizeImagen(file).then(function (data) {
-              setProg(10 + Math.round(((idx + 0.65) / Math.max(totalFotos, 1)) * 55), "Cifrando foto " + (idx + 1) + " de " + totalFotos + "…");
-              return Caja.cifrarConPrep(prep, data).then(function (pack) { fotosCifradas.push(pack); });
-            });
-          });
-        });
-        return paso.then(function () {
-          setProg(72, "Cifrando el texto…");
-          return Caja.cifrarConPrep(prep, JSON.stringify(datos)).then(function (sobre) {
-            return { sobre: sobre, fotos: fotosCifradas };
-          });
-        });
-      });
-      chain.then(function (armado) {
-            setProg(85, "Subiendo al servidor…");
-            return api("/api/cartas", {
-              method: "POST",
-              body: {
-                destinatario: f.destinatario.value.trim(),
-                sobre: armado.sobre,
-                fotos: armado.fotos,
-                whatsapp: (f.whatsapp.value || "").replace(/\D/g, "").slice(0, 20) || null,
-                abre_en: abrir
-              }
-            }).then(function (res) {
-              setProg(100, "¡Listo!");
-              var llaveGuardada = false;
-              try {
-                var mis = JSON.parse(localStorage.getItem(MIS_LLAVES) || "{}");
-                mis[res.id] = llave;
-                localStorage.setItem(MIS_LLAVES, JSON.stringify(mis));
-                llaveGuardada = true;
-              } catch (x) {}
-              var enlace = enlaceCarta(res.id);
-              var waEnlace = "https://wa.me/?text=" + encodeURIComponent("Te escribí una carta. Ábrela aquí: " + enlace);
-              var waLlave = "https://wa.me/?text=" + encodeURIComponent("La llave para abrir tu carta es: " + llave);
-              f.style.display = "none";
-              document.getElementById("listo").innerHTML =
-                '<div class="aviso aviso-compacto">' +
-                '<h2>¡Carta creada!</h2>' +
-                '<p class="sub">' + (llaveGuardada
-                  ? "La llave está guardada en este navegador, no en el servidor. Comparte el enlace y la llave por separado."
-                  : "No se pudo guardar la llave en este navegador. Cópiala ahora y guárdala en un lugar seguro; no se puede recuperar.") + "</p>" +
-                '<p class="dato"><span class="etiqueta">Enlace</span><br><a href="' + esc(enlace) + '">' + esc(enlace) + "</a></p>" +
-                '<p class="dato"><span class="etiqueta">Llave</span><br><code>' + esc(llave) + "</code></p>" +
-                '<div class="acciones acciones-compactas">' +
-                '<button type="button" class="btn btn-copiar-enlace">Copiar enlace</button>' +
-                '<a class="btn sec" target="_blank" rel="noopener" href="' + esc(waEnlace) + '">WhatsApp: enlace</a>' +
-                '<button type="button" class="btn sec btn-copiar-llave">Copiar llave</button>' +
-                '<a class="btn sec" target="_blank" rel="noopener" href="' + esc(waLlave) + '">WhatsApp: llave</a>' +
-                '<a class="btn sec" href="#/escribir">Otra carta</a>' +
-                '</div>' +
-                '<p class="pista" id="copiado" hidden></p></div>';
-              var aviso = document.getElementById("copiado");
-              document.querySelector(".btn-copiar-enlace").addEventListener("click", function () {
-                aviso.hidden = false;
-                copiarTexto(enlace, aviso, "Enlace copiado. Envíalo por separado de la llave.");
-              });
-              document.querySelector(".btn-copiar-llave").addEventListener("click", function () {
-                aviso.hidden = false;
-                copiarTexto(llave, aviso, "Llave copiada. Envíala por separado del enlace.");
-              });
-            });
-      }).catch(function (x) {
-        var detalle = "";
-        if (x && x.status === 401) detalle = "Tu sesión caducó. Vuelve a entrar.";
-        else if (x && x.message === "Failed to fetch") detalle = navigator.onLine === false
-          ? "Estás sin conexión. La carta no se envió; vuelve a intentarlo cuando regrese internet."
-          : "No se pudo conectar. Revisa tu conexión e inténtalo de nuevo; la carta no se envió.";
-        else if (x && x.message === "foto_invalida") detalle = "No se pudo leer una de las fotos. Elige JPG o PNG desde la galería.";
-        else if (x && x.message === "foto_grande") detalle = "Una foto es demasiado pesada. Prueba con otra o sube menos.";
-        else if (x && (x.name === "RangeError" || /too many arguments|Maximum call stack/i.test(String(x.message || "")))) detalle = "El teléfono no pudo preparar las fotos. Prueba con una sola.";
-        else if (x && x.message === "sobre") detalle = "Error al cifrar o enviar el texto (código: sobre).";
-        else if (x && x.message === "fotos") detalle = "Error con las fotos (código: fotos). Prueba con menos o más pequeñas.";
-        else if (x && x.message === "destinatario") detalle = "Revisa el nombre del destinatario.";
-        else if (x && x.message === "fecha") detalle = "La fecha de apertura no es válida.";
-        else if (x && x.message === "whatsapp") detalle = "El número de WhatsApp no es válido (8 a 15 dígitos).";
-        else if (x && x.message === "grande") detalle = "La carta es demasiado grande. Quita fotos o usa otras más ligeras.";
-        else if (x && x.status) detalle = "Error del servidor (" + x.status + ")" + (x.message && x.message !== "red" ? ": " + x.message : "");
-        else if (x && x.message) detalle = "Error: " + x.message;
-        else detalle = "No se pudo guardar la carta. Revisa tu conexión.";
-        err.textContent = detalle;
-        err.hidden = false;
-        boton.disabled = false; boton.textContent = "Crear carta";
-        progreso.hidden = true;
-      });
-    });
+      return b;
+    } catch (e) { return null; }
   }
 
-  function borrarCarta(id, destinatario) {
-    var quien = String(destinatario || "").trim() || "esta persona";
-    if (!confirm(
-      "¿Borrar la carta para " + quien + "?\n\n" +
-      "Solo tú, el autor, puedes hacerlo. El enlace dejará de funcionar y esta acción no se puede deshacer."
-    )) return Promise.resolve(false);
-    return api("/api/cartas/" + encodeURIComponent(id), { method: "DELETE" }).then(function () {
-      try {
-        var mis = JSON.parse(localStorage.getItem(MIS_LLAVES) || "{}");
-        if (mis && typeof mis === "object") {
-          delete mis[id];
-          localStorage.setItem(MIS_LLAVES, JSON.stringify(mis));
-        }
-      } catch (x) {
-        try { localStorage.removeItem(MIS_LLAVES); } catch (e) {}
+  function guardarBorradorCampos(f, extra) {
+    try {
+      if (!f) return;
+      var data = {
+        destinatario: f.destinatario ? f.destinatario.value : "",
+        texto: f.texto ? f.texto.value : "",
+        whatsapp: f.whatsapp ? f.whatsapp.value : "",
+        llave: f.llave ? f.llave.value : "",
+        abrir: f.abrir ? f.abrir.value : "",
+        ts: Date.now(),
+        pendienteEnvio: !!(extra && extra.pendienteEnvio)
+      };
+      // No guardar si todo vacío
+      if (!data.destinatario && !data.texto && !data.llave) return;
+      sessionStorage.setItem(BORRADOR_KEY, JSON.stringify(data));
+    } catch (e) {}
+  }
+
+  function programarGuardadoBorrador(f) {
+    if (borradorTimer) clearTimeout(borradorTimer);
+    borradorTimer = setTimeout(function () { guardarBorradorCampos(f, null); }, 600);
+  }
+
+  function limpiarBorrador() {
+    try { sessionStorage.removeItem(BORRADOR_KEY); } catch (e) {}
+  }
+
+
+  // --- Carga diferida de módulos de ruta ---
+  // Cada módulo (js/modulos/<nombre>.min.js) exporta CartaModulos[nombre].montar(core) → vistas.
+  // Inicio y carta del destinatario siguen en este archivo: son el camino crítico y cargarlos aparte
+  // añadiría un viaje extra en conexiones lentas.
+  var MODULOS_V = "13";
+  var modulosCargados = {};
+  var modulosApi = {};
+  function cargarModulo(nombre) {
+    if (modulosCargados[nombre]) return modulosCargados[nombre];
+    modulosCargados[nombre] = new Promise(function (resolve, reject) {
+      function listo() {
+        if (window.CartaModulos && window.CartaModulos[nombre]) {
+          if (!modulosApi[nombre]) modulosApi[nombre] = window.CartaModulos[nombre].montar(window.CartaCore);
+          resolve(modulosApi[nombre]);
+        } else reject(new Error("modulo"));
       }
-      try {
-        var sobres = leerSobres();
-        if (Array.isArray(sobres)) {
-          guardarSobres(sobres.filter(function (s) { return !s || s.id !== id; }));
-        } else {
-          localStorage.removeItem(SOBRES_CACHE);
-        }
-      } catch (x) {
-        try { localStorage.removeItem(SOBRES_CACHE); } catch (e) {}
-      }
-      if (ruta() !== "/mis-cartas") return true;
-      return vistaMisCartas().then(function () { return true; });
+      if (window.CartaModulos && window.CartaModulos[nombre]) { listo(); return; }
+      feedbackRed("Cargando…");
+      var sc = document.createElement("script");
+      sc.src = "js/modulos/" + nombre + ".min.js?v=" + MODULOS_V;
+      sc.async = true;
+      sc.onload = function () { feedbackRed(); try { listo(); } catch (e) { reject(e); } };
+      sc.onerror = function () { feedbackRed(); reject(new Error("modulo")); };
+      document.head.appendChild(sc);
+    }).catch(function (e) {
+      delete modulosCargados[nombre]; // permite reintentar al volver a entrar
+      throw errorUsuario("No se pudo cargar esta sección. Revisa la conexión e inténtalo de nuevo.");
     });
+    return modulosCargados[nombre];
   }
 
-  function vistaMisCartas() {
-    return api("/api/mis-cartas").then(function (lista) {
-      if (!lista.length) {
-        $app.innerHTML =
-          '<section class="pantalla"><p class="kicker">tuyas</p><h1>Mis cartas</h1>' +
-          '<p class="sub">Todavía no has escrito ninguna.</p>' +
-          '<div class="acciones"><a class="btn" href="#/escribir">Escribir una</a></div></section>';
-        return;
-      }
-      var mis = {};
-      try { mis = JSON.parse(localStorage.getItem(MIS_LLAVES) || "{}"); } catch (x) {}
-      $app.innerHTML =
-        '<section class="pantalla"><p class="kicker">tuyas</p><h1>Mis cartas</h1>' +
-        '<p class="aviso aviso-llaves">Las llaves solo se guardan en este navegador, no en el servidor. Guarda una copia segura fuera de este dispositivo antes de cambiar de teléfono o borrar sus datos.</p>' +
-        '<div class="lista">' +
-        lista.map(function (c) {
-          var enlace = enlaceCarta(c.id);
-          var llave = mis[c.id] || "";
-          var waEnlace = "https://wa.me/?text=" + encodeURIComponent("Te escribí una carta. Ábrela aquí: " + enlace);
-          var waLlave = "https://wa.me/?text=" + encodeURIComponent("La llave para abrir tu carta es: " + llave);
-          var html =
-            '<div class="item item-propia">' +
-            '<div class="item-cabecera">' +
-            '<span class="item-nombre">' + esc(c.destinatario) + '</span>' +
-            '<small>' + textoCuba(c.abre_en) + '</small></div>';
-          if (llave) {
-            html +=
-              '<p class="dato dato-llave"><span class="etiqueta">Llave</span> <code>' + esc(llave) + '</code></p>' +
-              '<div class="acciones acciones-compactas">' +
-              '<button type="button" class="btn sec btn-copiar-enlace" data-enlace="' + esc(enlace) + '">Copiar enlace</button>' +
-              '<a class="btn sec" target="_blank" rel="noopener" href="' + esc(waEnlace) + '">WhatsApp: enlace</a>' +
-              '<button type="button" class="btn sec btn-copiar-llave" data-llave="' + esc(llave) + '">Copiar llave</button>' +
-              '<a class="btn sec" target="_blank" rel="noopener" href="' + esc(waLlave) + '">WhatsApp: llave</a>' +
-              '<a class="btn sec" href="#/carta/' + esc(c.id) + '">Abrir carta</a>' +
-              '<button type="button" class="btn sec btn-borrar-carta" data-id="' + esc(c.id) + '" data-nombre="' + esc(c.destinatario || "") + '">Borrar</button>' +
-              '</div>';
-          } else {
-            html +=
-              '<p class="fallo aviso-sin-llave">No hay una llave guardada en este navegador. Sin ella no podrás abrir la vista previa; búscala donde la guardaste.</p>' +
-              '<div class="acciones acciones-compactas">' +
-              '<a class="btn sec" href="#/carta/' + esc(c.id) + '">Abrir carta</a>' +
-              '<button type="button" class="btn sec btn-borrar-carta" data-id="' + esc(c.id) + '" data-nombre="' + esc(c.destinatario || "") + '">Borrar</button>' +
-              '</div>';
-          }
-          html += '</div>';
-          return html;
-        }).join("") +
-        '</div><p class="pista" id="copiado-mis" hidden></p></section>';
-      var aviso = document.getElementById("copiado-mis");
-      var botonesEnlace = $app.querySelectorAll(".btn-copiar-enlace");
-      for (var k = 0; k < botonesEnlace.length; k++) {
-        botonesEnlace[k].addEventListener("click", function (ev) {
-          aviso.hidden = false;
-          copiarTexto(ev.currentTarget.getAttribute("data-enlace"), aviso, "Enlace copiado. Envíalo por separado de la llave.");
-        });
-      }
-      var botonesLlave = $app.querySelectorAll(".btn-copiar-llave");
-      for (var i = 0; i < botonesLlave.length; i++) {
-        botonesLlave[i].addEventListener("click", function (ev) {
-          var k = ev.currentTarget.getAttribute("data-llave");
-          aviso.hidden = false;
-          copiarTexto(k, aviso, "Llave copiada. Envíala por separado del enlace.");
-        });
-      }
-      var botonesBorrar = $app.querySelectorAll(".btn-borrar-carta");
-      for (var b = 0; b < botonesBorrar.length; b++) {
-        botonesBorrar[b].addEventListener("click", function (ev) {
-          var btn = ev.currentTarget;
-          var id = btn.getAttribute("data-id");
-          var nombre = btn.getAttribute("data-nombre") || "";
-          btn.disabled = true;
-          borrarCarta(id, nombre).then(function (borrada) {
-            if (!borrada && document.body.contains(btn)) btn.disabled = false;
-          }).catch(function (err) {
-            if (document.body.contains(btn)) btn.disabled = false;
-            var nota = document.getElementById("copiado-mis");
-            if (!nota) return;
-            nota.hidden = false;
-            nota.classList.add("fallo");
-            if (err && err.status === 401) nota.textContent = "Tu sesión caducó. Vuelve a entrar para borrar la carta.";
-            else if (err && err.status === 404) nota.textContent = "Esa carta ya no existe o no es tuya.";
-            else if (err && err.message === "Failed to fetch") nota.textContent = navigator.onLine === false
-              ? "Estás sin conexión. La carta no se borró."
-              : "No se pudo conectar. La carta no se borró.";
-            else nota.textContent = "No se pudo borrar la carta. Inténtalo de nuevo.";
-          });
-        });
-      }
-    });
+  function publicarCore() {
+    window.CartaCore = {
+      api: api,
+      esc: esc,
+      sesion: sesion,
+      mensajeUsuario: mensajeUsuario,
+      feedbackRed: feedbackRed,
+      get app() { return $app; },
+      get nav() { return $nav; },
+      CFG: CFG,
+      API: API,
+      TOKEN: TOKEN,
+      USUARIO: USUARIO,
+      MIS_LLAVES: MIS_LLAVES,
+      SOBRES_CACHE: SOBRES_CACHE,
+      enlaceCarta: enlaceCarta,
+      textoCuba: textoCuba,
+      cubaAISO: cubaAISO,
+      copiarTexto: copiarTexto,
+      cuenta: cuenta,
+      ahora: ahora,
+      htmlSobre: htmlSobre,
+      leerSobres: leerSobres,
+      guardarSobres: guardarSobres,
+      Caja: function () { return window.Caja; },
+      leerBorrador: leerBorrador,
+      guardarBorradorCampos: guardarBorradorCampos,
+      programarGuardadoBorrador: programarGuardadoBorrador,
+      limpiarBorrador: limpiarBorrador,
+      limpiarCachePrivadaSW: limpiarCachePrivadaSW,
+      setLimpiar: function (fn) { limpiar = fn; },
+      getLimpiar: function () { return limpiar; },
+      route: function () { return route(); },
+      ruta: ruta,
+      abrirReporte: function () { return abrirReporte(); },
+      abrirIdea: function () { return abrirIdea(); },
+      setSoyAdmin: function (v) { soyAdmin = v; },
+      getModoAhorro: function () { return modoAhorro; },
+      calidadConexion: calidadConexion
+    };
   }
 
-  function vistaAjustes() {
-    var u = localStorage.getItem(USUARIO) || "";
-    $app.innerHTML =
-      '<section class="pantalla"><p class="kicker">cuenta</p><h1>Ajustes</h1>' +
-      '<p class="sub">Sesión de ' + esc(u) + '</p>' +
-      '<p class="pista">El modo ahorro reduce animaciones y limita la carga de datos. Puedes activarlo o desactivarlo con el botón de la esquina superior izquierda.</p>' +
-      '<h2 class="titulo-reporte">Ayuda y sugerencias</h2>' +
-      '<p class="sub">Cuéntanos si algo no funciona o comparte una idea para mejorar la web.</p>' +
-      '<div class="acciones acciones-ajustes">' +
-      '<a class="btn" href="#/panel">Panel</a>' +
-      '<button class="btn sec btn-ajustes-contacto" id="ajustes-reporte" type="button"><span class="icono-ajustes" aria-hidden="true">!</span><span>Reportar un problema</span></button>' +
-      '<button class="btn sec btn-ajustes-contacto" id="ajustes-idea" type="button"><span class="icono-ajustes" aria-hidden="true">✦</span><span>Enviar una idea</span></button>' +
-      '</div>' +
-      '<div class="acciones">' +
-      '<button class="sec" id="salir" type="button">Cerrar sesión</button>' +
-      '</div></section>';
-    document.getElementById("ajustes-reporte").addEventListener("click", abrirReporte);
-    document.getElementById("ajustes-idea").addEventListener("click", abrirIdea);
-    document.getElementById("salir").addEventListener("click", function () {
-      limpiarCachePrivadaSW();
-      localStorage.removeItem(TOKEN);
-      localStorage.removeItem(USUARIO);
-      try { localStorage.removeItem(SOBRES_CACHE); } catch (e) {}
-      soyAdmin = false;
-      location.hash = "#/";
-    });
-  }
-
-  function celda(num, etiqueta) {
-    return "<div><b>" + esc(num == null ? 0 : num) + "</b><span>" + esc(etiqueta) + "</span></div>";
-  }
-
-  function vistaPanel() {
-    return Promise.all([api("/api/panel"), api("/api/panel/usuarios")]).then(function (resultados) {
-      var d = resultados[0];
-      var usuarios = resultados[1];
-      var mb = (Number(d.espacio && d.espacio.bytesBase) / (1024 * 1024));
-      var mbTxt = isFinite(mb) ? mb.toFixed(1) : "0";
-      var cartas = d.cartas || {};
-      var aperturas = d.aperturas || {};
-      var seguridad = d.seguridad || {};
-      var espacio = d.espacio || {};
-      var usuariosActivos = usuarios.filter(function (u) { return u.activo; }).length;
-      $app.innerHTML =
-        '<section class="pantalla"><p class="kicker">admin</p><h1>Panel</h1>' +
-        '<p class="sub">Números de la web. Desde aquí no se leen las cartas ni las fotos.</p>' +
-        '<p class="cuando">Cartas</p>' +
-        '<div class="cuenta">' +
-        celda(cartas.total, "total") +
-        celda(cartas.creadasHoy, "hoy") +
-        celda(cartas.creadasSemana, "7 días") +
-        celda(cartas.fotos, "fotos") +
-        "</div>" +
-        '<p class="cuando">Apertura</p>' +
-        '<div class="cuenta">' +
-        celda(aperturas.abiertas, "abiertas") +
-        celda(aperturas.pendientes, "en espera") +
-        celda(seguridad.sesionesActivas, "sesiones") +
-        celda(seguridad.intentosFallidos24h, "fallos") +
-        "</div>" +
-        '<p class="sub">Espacio: ' + esc(mbTxt) + " MB de " + esc(espacio.limiteVolumenMB || 500) + " MB (" + esc(espacio.porcentajeVolumen) + "%).</p>" +
-        '<p class="pista">Actualizado ahora. Los fallos son intentos de entrada incorrectos en 24 h.</p>' +
-        '<p class="cuando">Usuarios</p>' +
-        '<p class="sub">' + esc(usuarios.length) + ' registrados · ' + esc(usuariosActivos) + ' con sesión vigente</p>' +
-        (usuarios.length
-          ? '<ul class="lista">' + usuarios.map(function (u) {
-            return '<li><strong>' + esc(u.usuario) + '</strong><small>Registro: ' + esc(textoCuba(u.creado)) + '</small><small>' +
-              (u.activo ? "Sesión activa" : "Sin sesión activa") + "</small></li>";
-          }).join("") + "</ul>"
-          : '<p class="sub">Todavía no hay cuentas registradas.</p>') +
-        "</section>";
-    }, function (e) {
-      if (e.status === 403) {
-        var quien = localStorage.getItem(USUARIO) || "esta";
-        $app.innerHTML =
-          '<section class="pantalla"><p class="kicker">admin</p><h1>Panel</h1>' +
-          '<p class="sub">La cuenta «' + esc(quien) + '» no es la de administrador. Tiene que coincidir, letra por letra, con el usuario admin del servicio.</p>' +
-          '<div class="acciones"><a class="btn" href="#/ajustes">Volver</a></div></section>';
-        return;
-      }
-      if (e.status === 401) { location.hash = "#/entrar"; return; }
-      throw e;
-    });
-  }
-
-  function vistaAyuda() {
-    $app.innerHTML =
-      '<section class="pantalla"><p class="kicker">ayuda</p><h1>Cómo funciona</h1>' +
-      '<p class="sub">Escribe una carta personal, protégela con una llave secreta y compártela con quien quieras. La persona podrá leerla cuando llegue la fecha de apertura que elegiste.</p>' +
-      '<h2>1. Crea tu cuenta y escribe</h2>' +
-      '<p class="sub">Para crear una carta, inicia sesión o regístrate con un nombre de usuario y una contraseña. En “Escribir” indica para quién es, redacta el mensaje y, si quieres, añade hasta cuatro fotos. Puedes usar “Ver vista previa” para comprobar cómo quedará; solo se muestra en tu dispositivo. Las fotos se reducen y se cifran aquí antes de enviarse.</p>' +
-      '<h2>2. Elige la llave y la fecha</h2>' +
-      '<p class="sub">Escribe una llave secreta de al menos 8 caracteres o genera una automáticamente. Elige cuándo se podrá abrir: la fecha y hora se interpretan en la zona horaria de Cuba. Debes elegir obligatoriamente la fecha y hora de apertura (hora de Cuba).</p>' +
-      '<p class="sub">La llave es imprescindible para leer la carta y no se envía al servidor. Guárdala y compártela con cuidado; si la pierdes, no hay una opción para recuperarla. En el dispositivo donde creaste la carta puede quedar guardada para permitirte verla antes de la fecha.</p>' +
-      '<h2>3. Comparte el enlace</h2>' +
-      '<p class="sub">Cuando termine de crearse, copia el enlace y envíaselo a la persona. Copia la llave y envíasela por separado, preferiblemente por otro medio. El enlace por sí solo no permite leer el contenido.</p>' +
-      '<h2>4. Apertura y lectura</h2>' +
-      '<p class="sub">Antes de la fecha, quien recibe el enlace verá para quién es la carta, quién la envió y una cuenta atrás; no podrá ver la vista previa del autor. Cuando llegue el momento, podrá abrir el enlace, escribir la llave y leer la carta y sus fotos. No necesita crear una cuenta. Si introduce una llave incorrecta, puede intentarlo de nuevo.</p>' +
-      '<h2>Privacidad y conservación</h2>' +
-      '<p class="sub">El texto y las fotos se cifran en el navegador antes de guardarse; el servidor no recibe la llave para descifrarlos. Para que la aplicación funcione, sí conserva algunos datos asociados, como el nombre de usuario del creador, el destinatario, la fecha de apertura y, si lo proporcionas, el WhatsApp. La llave no se guarda en el servidor.</p>' +
-      '<p class="sub">Mantén la llave en un lugar seguro y no borres los datos del navegador del dispositivo donde creaste la carta hasta haberla compartido y comprobado. En “Mis cartas” puedes consultar tus cartas, volver a abrirlas y copiar el enlace y la llave si está guardada en ese dispositivo.</p>' +
-      '<div class="acciones"><a class="btn" href="#/escribir">Escribir una carta</a><a class="btn sec" href="#/">Volver al inicio</a></div></section>';
-  }
 
   function route() {
     rutaGen++;
@@ -1279,17 +969,18 @@
       if (gen !== rutaGen) return;
       renderNav();
       var p = Promise.resolve();
+      // Vistas de autor y cuenta: módulos con carga diferida (si falla la red se muestra un error claro, no una pantalla en blanco).
       if (r === "/" || r === "") p = vistaInicio();
       else if (r === "/entrar") p = vistaEntrar();
       else if (r === "/registro") p = vistaRegistro();
-      else if (r === "/escribir") p = protegida(vistaEscribir)();
-      else if (r === "/mis-cartas") p = protegida(vistaMisCartas)();
-      else if (r === "/ajustes") p = protegida(vistaAjustes)();
-      else if (r === "/panel") p = protegida(vistaPanel)();
-      else if (r === "/ayuda") p = vistaAyuda();
+      else if (r === "/escribir") p = cargarModulo("escribir").then(function (m) { return protegida(m.vistaEscribir)(); });
+      else if (r === "/mis-cartas") p = cargarModulo("miscartas").then(function (m) { return protegida(m.vistaMisCartas)(); });
+      else if (r === "/ajustes") p = cargarModulo("ajustes").then(function (m) { return protegida(m.vistaAjustes)(); });
+      else if (r === "/panel") p = cargarModulo("ajustes").then(function (m) { return protegida(m.vistaPanel)(); });
+      else if (r === "/ayuda") p = cargarModulo("ajustes").then(function (m) { return m.vistaAyuda(); });
       else if (partes[1] === "carta" && partes[2]) p = vistaCarta(partes[2]);
       else {
-        $app.innerHTML = errorHTML(new Error("Esta página no existe."));
+        $app.innerHTML = errorHTML(errorUsuario("Esta página no existe."));
         return;
       }
       return Promise.resolve(p);
@@ -1310,7 +1001,13 @@
   var btnAhorro = document.getElementById("btn-ahorro");
   if (btnAhorro) btnAhorro.addEventListener("click", alternarModoAhorro);
 
-  window.addEventListener("online", actualizarEstadoRed);
+  window.addEventListener("online", function () {
+    actualizarEstadoRed();
+    var b = leerBorrador();
+    if (b && b.pendienteEnvio) {
+      feedbackRed("Conexión recuperada. Tienes un borrador pendiente en Escribir.");
+    }
+  });
   window.addEventListener("offline", actualizarEstadoRed);
   var conexion = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
   if (conexion && conexion.addEventListener) conexion.addEventListener("change", actualizarEstadoRed);
@@ -1334,7 +1031,7 @@
       '<button type="button" class="panel-reporte-cerrar" id="rep-cerrar" aria-label="Cerrar">×</button>' +
       '<p class="kicker">ayuda</p>' +
       '<h2 class="titulo-reporte">Reportar un problema</h2>' +
-      '<p class="sub">Elige un problema frecuente o escribe el tuyo. Se abre WhatsApp con el mensaje listo.</p>' +
+      '<p class="sub">Elige un problema frecuente o escribe el tuyo. Se abre WhatsApp hacia el autor del proyecto (no se envía el contenido de ninguna carta al servidor).</p>' +
       '<div class="rep-opciones">' +
       '<button type="button" class="btn sec rep-op" data-msg="Hola, no puedo abrir una carta: la llave no funciona.">La llave no abre la carta</button>' +
       '<button type="button" class="btn sec rep-op" data-msg="Hola, el enlace de la carta no carga o da error.">El enlace no carga</button>' +
@@ -1374,7 +1071,7 @@
       '<button type="button" class="panel-reporte-cerrar" id="idea-cerrar" aria-label="Cerrar">×</button>' +
       '<p class="kicker">ideas</p>' +
       '<h2 class="titulo-reporte">Comparte tu idea</h2>' +
-      '<p class="sub">¿Qué te gustaría que mejoráramos o agregáramos? Se abrirá WhatsApp con tu mensaje listo.</p>' +
+      '<p class="sub">¿Qué te gustaría que mejoráramos o agregáramos? Se abrirá WhatsApp hacia el autor del proyecto (no se envía el contenido de ninguna carta al servidor).</p>' +
       '<label class="rep-label" for="idea-texto">Tu idea<textarea id="idea-texto" rows="4" maxlength="1000" placeholder="Escribe tu sugerencia…"></textarea></label>' +
       '<button type="button" class="btn" id="idea-enviar">Enviar por WhatsApp</button>' +
       '</div>';
@@ -1392,6 +1089,7 @@
   var btnReporte = document.getElementById("btn-reporte");
   if (btnReporte) btnReporte.addEventListener("click", abrirReporte);
 
+  publicarCore(); // antes de la primera ruta: los módulos de ruta reciben window.CartaCore
   window.addEventListener("hashchange", route);
   asegurarCielo();
   actualizarEstadoRed();

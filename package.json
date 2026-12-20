@@ -5,7 +5,9 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "npm --prefix server install --omit=dev",
-    "start": "npm --prefix server start"
+    "build": "node scripts/minify.mjs && npm --prefix server install --omit=dev",
+    "minify": "node scripts/minify.mjs",
+    "start": "npm --prefix server start",
+    "test": "npm --prefix server test"
   }
 }
