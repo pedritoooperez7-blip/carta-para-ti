@@ -20,8 +20,8 @@
 <meta name="twitter:image" content="https://carta-para-ti-web-production.up.railway.app/assets/og-image.png" />
 <link rel="icon" href="assets/favicon.svg?v=8" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=8" />
-<link rel="manifest" href="assets/site.webmanifest?v=8" />
-<link rel="stylesheet" href="css/app.css?v=9" />
+<link rel="manifest" href="assets/site.webmanifest?v=9" />
+<link rel="stylesheet" href="css/app.css?v=12" />
 </head>
 <body>
 <div class="red-estado">
@@ -34,12 +34,12 @@
 <button id="btn-reporte" class="reporte" type="button" aria-label="Reportar un problema">!</button>
 <button id="btn-musica" class="musica" type="button" aria-label="Activar música">♪</button>
 <script src="js/config.js?v=8"></script>
-<script src="js/caja.js?v=8"></script>
-<script src="js/app.js?v=9"></script>
+<script src="js/caja.min.js?v=13"></script>
+<script src="js/app.min.js?v=13"></script>
 <script>
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", function () {
-    navigator.serviceWorker.register("/service-worker.js?v=9").catch(function (error) {
+    navigator.serviceWorker.register("/service-worker.js?v=13").catch(function (error) {
       console.error("No se pudo activar la caché sin conexión.", error);
     });
   });
