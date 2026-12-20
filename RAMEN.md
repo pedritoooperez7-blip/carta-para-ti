@@ -121,3 +121,18 @@ Fallo de red al crear → texto conservado + «Reintentar»; creación OK → QR
 - Cifrado cliente (Caja), no subir llaves al servidor
 - Hora de Cuba en fechas de apertura
 - Rate limit y auth actuales salvo bug claro
+
+## Sesión 4 — Objetivo 1: offline / redes lentas (2026-12-20)
+
+Detalle completo y checklist en `OBJETIVO-1-OFFLINE.md`. Resumen: auto-guardado durable (IndexedDB), cola de cartas cifradas pendientes con reintentos y anti-duplicados, banner de red fijo, SW con precache núcleo/opcional y `sync` parcial. Assets en `?v=14` (CSS 13). **Pendiente:** objetivos 2 (tema claro) y 3 (ayuda); probar en móvil real; `npm test` del servidor.
+
+## Sesión 5 — Objetivo 2: tema claro (2026-12-20)
+
+Detalle completo y checklist en `OBJETIVO-2-TEMA-CLARO.md`. Resumen: tema claro cálido (crema, rosa y dorado) con variables CSS para ambos temas, preferencia `carta-tema` ("oscuro" | "claro", por defecto según `prefers-color-scheme`), clase `tema-claro` en `<body>`, `js/tema.js` en `<head>` (sin parpadeo; externo por la CSP), selector «Tema oscuro / Tema claro» en Ajustes, `theme-color` dinámico y contrastes medidos (≥ 4,5:1). El modo ahorro es independiente del tema. Assets en `?v=15` (CSS 14), `CACHE_NAME` v15. **Pendiente:** objetivo 3 (ayuda); probar en móvil real; `npm test` del servidor; manifest/og-image siguen oscuros.
+
+
+---
+
+## Sesión — Objetivo 3 (página de ayuda) · 2026-12-20
+
+Hecho: ruta `#/ayuda` con módulo propio `docs/js/modulos/ayuda.js` (+ `.min.js`), enlace «Ayuda» en el menú inferior y botón en Ajustes, 7 secciones + preguntas frecuentes, «Volver al inicio» y «Reportar un problema». Assets en `?v=16` (CSS `?v=15`), `CACHE_NAME = …-v16`. Detalle y checklist completo en `OBJETIVO-3-AYUDA.md`. Sin commit ni push.

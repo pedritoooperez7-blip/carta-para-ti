@@ -5,7 +5,7 @@
   window.CartaModulos = window.CartaModulos || {};
   window.CartaModulos.miscartas = {
     nombre: "miscartas",
-    version: 13,
+    version: 16,
     montar: function (core) {
       "use strict";
       var $app = document.getElementById("app");

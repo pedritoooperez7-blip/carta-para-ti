@@ -5,7 +5,7 @@
   window.CartaModulos = window.CartaModulos || {};
   window.CartaModulos.escribir = {
     nombre: "escribir",
-    version: 13,
+    version: 16,
     montar: function (core) {
       "use strict";
       var $app = document.getElementById("app");
@@ -13,7 +13,6 @@
       var esc = core.esc;
       var limpiarBorrador = core.limpiarBorrador;
       var leerBorrador = core.leerBorrador;
-      var programarGuardadoBorrador = core.programarGuardadoBorrador;
       var guardarBorradorCampos = core.guardarBorradorCampos;
       var cubaAISO = core.cubaAISO;
       var api = core.api;
@@ -107,7 +106,7 @@
         if (window.QRLlave) return Promise.resolve();
         if (!promesaQR) promesaQR = new Promise(function (ok, ko) {
           var sc = document.createElement("script");
-          sc.src = "js/qr.min.js?v=13";
+          sc.src = "js/qr.min.js?v=16";
           sc.onload = ok;
           sc.onerror = function () { promesaQR = null; ko(new Error("qr")); };
           document.head.appendChild(sc);
@@ -118,6 +117,8 @@
       function vistaEscribir() {
         $app.innerHTML =
           '<section class="pantalla"><p class="kicker">nueva</p><h1>Escribir una carta</h1>' +
+          '<div id="pendientes" class="pendientes" hidden></div>' +
+          '<div id="aviso-borrador" class="aviso-suave" role="status" hidden></div>' +
           '<form id="f" class="form">' +
           '<label>Para<input name="destinatario" maxlength="60" required></label>' +
           '<label>Tu carta<textarea name="texto" maxlength="1500" rows="10" required></textarea></label>' +
@@ -213,27 +214,90 @@
         });
         form.addEventListener("input", pintarPreview);
         document.querySelector('[name=fotos]').addEventListener("change", pintarPreview);
-        core.setLimpiar(function () { genPreview++; });
-        // Recuperar borrador offline (sessionStorage; sin fotos binarias; nunca se sube sin cifrar).
-        try {
-          var borr = leerBorrador();
+        var auto = core.crearAutoguardado(form);
+        var desuscribirCola = core.suscribirCola(function () { pintarPendientes(); });
+        core.setLimpiar(function () { genPreview++; auto.detener(); desuscribirCola(); });
+
+        // Cartas que no se pudieron enviar (guardadas cifradas en este dispositivo).
+        function pintarPendientes() {
+          var cont = document.getElementById("pendientes");
+          if (!cont) return;
+          core.colaListar().then(function (lista) {
+            if (!document.body.contains(cont)) return;
+            if (!lista.length) { cont.hidden = true; cont.innerHTML = ""; return; }
+            var hayPorEnviar = lista.some(function (a) { return a.estado !== "error"; });
+            cont.hidden = false;
+            cont.innerHTML =
+              "<h2>" + (lista.length === 1 ? "Carta pendiente de enviar" : "Cartas pendientes de enviar") + "</h2>" +
+              '<p class="pista">Ya están cifradas y guardadas en este dispositivo. No cierres sesión ni borres los datos del navegador hasta que se envíen.</p>' +
+              lista.map(function (a) {
+                var estado = a.estado === "error"
+                  ? "No se pudo enviar: " + (a.mensaje || "el servidor la rechazó") + ". Puedes descartarla."
+                  : (navigator.onLine === false
+                    ? "Esperando conexión…"
+                    : (core.colaProcesando() ? "Enviando…" : "Se enviará sola en cuanto haya conexión estable."));
+                return '<div class="pendiente" data-id="' + esc(a.id) + '">' +
+                  '<p class="pendiente-titulo">Para ' + esc(a.destinatario || "—") + "</p>" +
+                  '<p class="pista">' + esc(estado) + "</p>" +
+                  '<p class="dato"><span class="etiqueta">Llave</span><br><code>' + esc(a.llave) + "</code></p>" +
+                  '<div class="acciones acciones-compactas">' +
+                  '<button type="button" class="btn sec" data-acc="copiar">Copiar llave</button>' +
+                  '<button type="button" class="btn sec" data-acc="descartar">Descartar</button>' +
+                  "</div></div>";
+              }).join("") +
+              (hayPorEnviar ? '<div class="acciones acciones-compactas"><button type="button" class="btn" data-acc="reintentar">Reintentar ahora</button></div>' : "") +
+              '<p class="pista" id="pendientes-aviso" hidden></p>';
+            var porId = {};
+            lista.forEach(function (a) { porId[a.id] = a; });
+            cont.onclick = function (ev) {
+              var b = ev.target.closest ? ev.target.closest("button[data-acc]") : null;
+              if (!b) return;
+              var acc = b.getAttribute("data-acc");
+              var fila = b.closest ? b.closest(".pendiente") : null;
+              var a = fila ? porId[fila.getAttribute("data-id")] : null;
+              var aviso = document.getElementById("pendientes-aviso");
+              if (acc === "reintentar") { b.disabled = true; b.textContent = "Probando…"; core.colaReintentar().then(pintarPendientes); return; }
+              if (!a) return;
+              if (acc === "copiar") { aviso.hidden = false; copiarTexto(a.llave, aviso, "Llave copiada. Envíala por un canal distinto al del enlace."); }
+              if (acc === "descartar" && confirm("¿Descartar esta carta? No se enviará y no se podrá recuperar.")) core.colaQuitar(a.id);
+            };
+          });
+        }
+        pintarPendientes();
+
+        // Recuperar el borrador (IndexedDB / sessionStorage; sin fotos; nunca se sube sin cifrar).
+        function avisoBorrador(texto, conDescartar) {
+          var caja = document.getElementById("aviso-borrador");
+          if (!caja) return;
+          caja.innerHTML = "<p></p>" + (conDescartar ? '<button type="button" class="enlace-boton" id="descartar-borrador">Empezar de nuevo</button>' : "");
+          caja.firstChild.textContent = texto;
+          caja.hidden = false;
+          var d = document.getElementById("descartar-borrador");
+          if (d) d.addEventListener("click", function () {
+            limpiarBorrador();
+            form.reset();
+            caja.hidden = true;
+            pintarPreview();
+          });
+        }
+        core.leerBorradorDurable().then(function (borr) {
+          if (!document.body.contains(form)) return;
           if (borr) {
-            if (borr.destinatario) form.destinatario.value = borr.destinatario;
-            if (borr.texto) form.texto.value = borr.texto;
-            if (borr.whatsapp) form.whatsapp.value = borr.whatsapp;
-            if (borr.llave) form.llave.value = borr.llave;
-            if (borr.abrir) form.abrir.value = borr.abrir;
-            var errB = document.getElementById("err");
-            if (errB) {
-              errB.textContent = borr.pendienteEnvio
-                ? "Se recuperó un borrador que no se pudo enviar por la red. Revisa y pulsa «Crear carta»."
-                : "Se recuperó un borrador guardado en este dispositivo. Puedes seguir editando.";
-              errB.hidden = false;
+            var llenado = false;
+            ["destinatario", "texto", "whatsapp", "llave", "abrir"].forEach(function (campo) {
+              if (borr[campo] && !form[campo].value) { form[campo].value = borr[campo]; llenado = true; }
+            });
+            if (llenado) {
+              var txt = "Recuperamos lo que estabas escribiendo.";
+              if (borr.fotos) txt += borr.fotos === 1 ? " Vuelve a elegir la foto." : " Vuelve a elegir las " + borr.fotos + " fotos.";
+              if (borr.pendienteEnvio) txt += " No se llegó a enviar por la red.";
+              avisoBorrador(txt, true);
+              pintarPreview();
             }
           }
-        } catch (e) {}
-        form.addEventListener("input", function () { programarGuardadoBorrador(form); });
-        form.addEventListener("change", function () { programarGuardadoBorrador(form); });
+        }, function () {}).then(function () {
+          if (document.body.contains(form)) auto.iniciar();
+        });
         document.getElementById("gen").addEventListener("click", function () {
           document.querySelector('[name=llave]').value = Caja.generarLlave();
         });
@@ -249,6 +313,7 @@
           e.preventDefault();
           var f = e.target, err = document.getElementById("err");
           err.hidden = true;
+          err.className = "fallo";
           var llave = Caja.normalizarLlave(f.llave.value);
           if (llave.length < 8) { err.textContent = "La llave debe tener al menos 8 caracteres."; err.hidden = false; return; }
           var abrir = cubaAISO(f.abrir.value);
@@ -267,6 +332,8 @@
           }
           setProg(8, archivos.length ? "Procesando fotos…" : "Preparando…");
           var totalFotos = archivos.length;
+          var cuerpoEnvio = null; // contenido ya cifrado; si la red falla se guarda en la cola
+          var intentoTs = 0;
           var prepProm = Caja.preparar(llave);
           var chain = prepProm.then(function (prep) {
             var fotosCifradas = [];
@@ -289,15 +356,18 @@
           });
           chain.then(function (armado) {
                 setProg(85, "Subiendo al servidor…");
+                cuerpoEnvio = {
+                  destinatario: f.destinatario.value.trim(),
+                  sobre: armado.sobre,
+                  fotos: armado.fotos,
+                  whatsapp: (f.whatsapp.value || "").replace(/\D/g, "").slice(0, 20) || null,
+                  abre_en: abrir
+                };
+                intentoTs = Date.now();
                 return api("/api/cartas", {
                   method: "POST",
-                  body: {
-                    destinatario: f.destinatario.value.trim(),
-                    sobre: armado.sobre,
-                    fotos: armado.fotos,
-                    whatsapp: (f.whatsapp.value || "").replace(/\D/g, "").slice(0, 20) || null,
-                    abre_en: abrir
-                  }
+                  body: cuerpoEnvio,
+                  timeout: 45000 // las cartas con fotos pesan; con 2G/3G 12 s no alcanzan
                 }).then(function (res) {
                   setProg(100, "¡Listo!");
                   var llaveGuardada = false;
@@ -310,7 +380,8 @@
                   var enlace = enlaceCarta(res.id);
                   var waEnlace = "https://wa.me/?text=" + encodeURIComponent("Te escribí una carta. Ábrela aquí: " + enlace);
                   var waLlave = "https://wa.me/?text=" + encodeURIComponent("La llave para abrir tu carta es: " + llave);
-                  // Limpiar borrador si existía
+                  // Limpiar borrador si existía y parar el auto-guardado (el formulario sigue en el DOM, oculto)
+                  auto.detener();
                   limpiarBorrador();
                   f.style.display = "none";
                   document.getElementById("listo").innerHTML =
@@ -334,7 +405,7 @@
                     '<a class="btn sec" target="_blank" rel="noopener" href="' + esc(waLlave) + '">WhatsApp: llave</a>' +
                     '<button type="button" class="btn sec" id="descargar-llave">Descargar archivo con la llave</button>' +
                     '<button type="button" class="btn sec" id="qr-llave-btn">Mostrar QR de la llave</button>' +
-                    '<a class="btn sec" href="#/escribir">Otra carta</a>' +
+                    '<button type="button" class="btn sec" id="otra-carta">Otra carta</button>' +
                     '</div>' +
                     '<div id="qr-llave" class="qr-llave" hidden></div>' +
                     '<p class="pista" id="copiado" hidden></p></div>';
@@ -347,6 +418,7 @@
                     aviso.hidden = false;
                     copiarTexto(llave, aviso, "Llave copiada. Envíala por separado del enlace.");
                   });
+                  document.getElementById("otra-carta").addEventListener("click", function () { core.route(); });
                   var btnQR = document.getElementById("qr-llave-btn");
                   if (btnQR) btnQR.addEventListener("click", function () {
                     var caja = document.getElementById("qr-llave");
@@ -393,18 +465,44 @@
             else if (x && (x.name === "RangeError" || /too many arguments|Maximum call stack/i.test(String(x.message || "")))) detalle = "El teléfono no pudo preparar las fotos. Prueba con una sola.";
             else if (x) detalle = mensajeUsuario(x);
             else detalle = "No se pudo guardar la carta. Revisa tu conexión.";
-            // Guardar borrador de texto (sin fotos) si falló por red, para no perder el trabajo.
-            if (esRed) {
-              guardarBorradorCampos(f, { pendienteEnvio: true });
-              detalle += " Se guardó un borrador en este dispositivo; al volver a «Escribir» o recuperar la red podrás reintentar.";
-            } else {
-              // Conservar texto ante otros errores de red intermitente / validación tras cifrado
-              guardarBorradorCampos(f, null);
+            function mostrarFallo() {
+              err.className = "fallo";
+              err.textContent = detalle;
+              err.hidden = false;
+              boton.disabled = false; boton.textContent = esRed ? "Reintentar" : "Crear carta";
+              progreso.hidden = true;
             }
-            err.textContent = detalle;
-            err.hidden = false;
-            boton.disabled = false; boton.textContent = esRed ? "Reintentar" : "Crear carta";
-            progreso.hidden = true;
+            // Falló la red con la carta ya cifrada: va a la cola (IndexedDB) y se envía sola al volver la conexión.
+            if (esRed && cuerpoEnvio) {
+              core.colaAgregar({ body: cuerpoEnvio, llave: llave, ambiguo: !!(x && x.ambiguo), intentoTs: intentoTs })
+                .then(function () {
+                  auto.detener();
+                  limpiarBorrador();
+                  f.reset();
+                  pintarPreview();
+                  auto.iniciar();
+                  var caja = document.getElementById("aviso-borrador");
+                  if (caja) caja.hidden = true;
+                  boton.disabled = false; boton.textContent = "Crear carta";
+                  progreso.hidden = true;
+                  err.textContent = "No hay conexión estable, pero tu carta quedó cifrada y guardada en este dispositivo. La enviaremos sola cuando vuelva internet.";
+                  err.className = "aviso-suave";
+                  err.hidden = false;
+                  setTimeout(function () {
+                    var cont = document.getElementById("pendientes");
+                    if (cont && !cont.hidden && cont.scrollIntoView) cont.scrollIntoView({ block: "start" });
+                  }, 200);
+                }, function () {
+                  // Sin IndexedDB: al menos conservamos el texto para reintentar a mano.
+                  guardarBorradorCampos(f, { pendienteEnvio: true });
+                  detalle += " Se guardó un borrador en este dispositivo; al recuperar la red podrás reintentar.";
+                  mostrarFallo();
+                });
+              return;
+            }
+            // Otros errores: conservar el texto para no perder el trabajo.
+            guardarBorradorCampos(f, null);
+            mostrarFallo();
           });
         });
       }

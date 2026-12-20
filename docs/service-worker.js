@@ -1,26 +1,27 @@
 "use strict";
 
 const CACHE_PREFIX = "carta-para-ti-shell-";
-const CACHE_NAME = CACHE_PREFIX + "v13";
+const CACHE_NAME = CACHE_PREFIX + "v16";
 const MUSIC_CACHE = "carta-para-ti-music-v2";
 const API_CACHE_PREFIX = "carta-para-ti-sobres-v1-";
 const API_CACHE_TTL_MS = 5 * 60 * 1000;
 const API_ORIGIN = "https://carta-para-ti-production.up.railway.app";
 const REVALIDATE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
-// Reserva de esquema para una futura cola IndexedDB + Background Sync.
+// Cola de acciones pendientes (IndexedDB). La crea y la lee la PÁGINA (js/app.js), no el SW:
+//   base «carta-para-ti-pending-actions», almacenes «acciones» (cartas ya cifradas por enviar) y «borradores».
+// El SW no la abre porque el envío necesita el token de sesión, que vive en localStorage (no accesible aquí).
+// Lo que sí hace: con Background Sync (Chrome/Android) avisa a la página abierta para que reintente el envío.
 const PENDING_ACTIONS_DB = "carta-para-ti-pending-actions";
-const PENDING_ACTIONS_STORE = "acciones";
+const PENDING_SYNC_TAG = "carta-enviar-pendientes";
+// Núcleo: se descarga al instalar. Si falla algo de aquí, la instalación falla.
 const SHELL_URLS = [
   "/",
   "/index.html",
-  "/css/app.css?v=12",
+  "/css/app.css?v=15",
   "/js/config.js?v=8",
-  "/js/caja.min.js?v=13",
-  "/js/app.min.js?v=13",
-  "/js/modulos/escribir.min.js?v=13",
-  "/js/modulos/miscartas.min.js?v=13",
-  "/js/modulos/ajustes.min.js?v=13",
-  "/js/qr.min.js?v=13",
+  "/js/tema.js?v=16",
+  "/js/caja.min.js?v=16",
+  "/js/app.min.js?v=16",
   "/assets/favicon.svg?v=8",
   "/assets/apple-touch-icon.png?v=8",
   "/assets/icon-192.png?v=8",
@@ -30,14 +31,34 @@ const SHELL_URLS = [
   "/assets/fonts/cormorant-garamond-italic-latin.woff2?v=8",
   "/assets/fonts/great-vibes-latin.woff2?v=8"
 ];
-const SHELL_PATHS = new Set(SHELL_URLS.map((path) => new URL(path, self.location.origin).pathname));
+// Módulos y QR: solo se precargan con buena conexión (ver install). Con ahorro de datos / 2G-3G se
+// guardan en caché la primera vez que la página los pide (serveShellAsset), no antes.
+const LAZY_URLS = [
+  "/js/modulos/escribir.min.js?v=16",
+  "/js/modulos/miscartas.min.js?v=16",
+  "/js/modulos/ajustes.min.js?v=16",
+  "/js/modulos/ayuda.min.js?v=16",
+  "/js/qr.min.js?v=16"
+];
+function conexionAhorra() {
+  const c = self.navigator && (self.navigator.connection || self.navigator.mozConnection || self.navigator.webkitConnection);
+  if (!c) return false;
+  const tipo = String(c.effectiveType || "").toLowerCase();
+  return !!c.saveData || tipo === "slow-2g" || tipo === "2g" || tipo === "3g" ||
+    (typeof c.downlink === "number" && c.downlink > 0 && c.downlink < 1);
+}
+const SHELL_PATHS = new Set(SHELL_URLS.concat(LAZY_URLS).map((path) => new URL(path, self.location.origin).pathname));
 const META_CACHE = "carta-para-ti-meta";
 
 self.addEventListener("install", (event) => {
   const actualizar = !!self.registration.active;
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(SHELL_URLS))
+      .then((cache) => cache.addAll(SHELL_URLS).then(() => {
+        // Opcionales: si no hay ahorro de datos se precargan; si alguno falla no se cancela la instalación.
+        if (conexionAhorra()) return null;
+        return Promise.all(LAZY_URLS.map((url) => cache.add(url).catch(() => {})));
+      }))
       .then(() => caches.open(META_CACHE))
       .then((meta) => actualizar ? meta.put("actualizar-v9", new Response("1")) : meta.delete("actualizar-v9"))
       .then(() => self.skipWaiting())
@@ -176,6 +197,17 @@ self.addEventListener("message", (event) => {
       .filter((name) => name.startsWith(API_CACHE_PREFIX))
       .map((name) => caches.delete(name)))));
   }
+});
+
+// Background Sync: cuando vuelve la conexión, el navegador despierta al SW y este avisa a las páginas abiertas.
+// Si no hay ninguna abierta no puede enviar (no tiene el token): se reintenta al abrir la app.
+self.addEventListener("sync", (event) => {
+  if (event.tag !== PENDING_SYNC_TAG) return;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      clients.forEach((client) => client.postMessage({ type: "FLUSH_PENDING" }));
+    })
+  );
 });
 
 self.addEventListener("fetch", (event) => {
