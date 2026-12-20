@@ -106,7 +106,7 @@
         if (window.QRLlave) return Promise.resolve();
         if (!promesaQR) promesaQR = new Promise(function (ok, ko) {
           var sc = document.createElement("script");
-          sc.src = "js/qr.min.js?v=17";
+          sc.src = "js/qr.min.js?v=18";
           sc.onload = ok;
           sc.onerror = function () { promesaQR = null; ko(new Error("qr")); };
           document.head.appendChild(sc);

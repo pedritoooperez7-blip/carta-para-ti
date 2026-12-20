@@ -1455,7 +1455,7 @@
   // Cada módulo (js/modulos/<nombre>.min.js) exporta CartaModulos[nombre].montar(core) → vistas.
   // Inicio y carta del destinatario siguen en este archivo: son el camino crítico y cargarlos aparte
   // añadiría un viaje extra en conexiones lentas.
-  var MODULOS_V = "17";
+  var MODULOS_V = "18";
   var modulosCargados = {};
   var modulosApi = {};
   function cargarModulo(nombre) {

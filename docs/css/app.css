@@ -1574,3 +1574,145 @@ body.letra-serif-suave h2 {
 .pantalla-ajustes .bloque-ajuste .sub {
   margin-top: 4px;
 }
+
+/* Ejemplos de tipografía: cada tarjeta lleva su propia letra,
+   aunque el resto de la app esté en otra. */
+.btn-ejemplos { margin-top: 4px; }
+.selector-ejemplos[hidden] { display: none; }
+.selector-ejemplos {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+.selector-ejemplos .ejemplo-letra {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  background:
+    radial-gradient(ellipse 120% 80% at 50% -30%, var(--fondo-brillo) 0%, transparent 60%),
+    var(--fondo);
+  color: var(--texto);
+  border: 1px solid var(--borde);
+  border-radius: 18px;
+  padding: 14px 16px;
+  box-shadow: none;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-weight: 400;
+  font-style: normal;
+  letter-spacing: normal;
+  line-height: 1.35;
+}
+.selector-ejemplos .ejemplo-letra[aria-pressed="true"] {
+  border-color: var(--acento);
+  box-shadow: 0 0 0 1px var(--acento);
+}
+.selector-ejemplos .ejemplo-letra .ej-nombre {
+  display: block;
+  margin: 0 0 6px;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 0.68rem;
+  font-weight: 600;
+  font-style: normal;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--acento);
+}
+.selector-ejemplos .ejemplo-letra .ej-titulo {
+  display: block;
+  margin: 0;
+  color: var(--titulo);
+  line-height: 1.05;
+}
+.selector-ejemplos .ejemplo-letra .ej-cuerpo {
+  display: block;
+  margin: 6px 0 0;
+  font-size: 1.12rem;
+  line-height: 1.4;
+  color: var(--texto);
+  font-weight: 400;
+  font-style: normal;
+}
+.selector-ejemplos .ejemplo-letra .ej-boton {
+  display: inline-block;
+  margin-top: 12px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--btn-fondo);
+  color: var(--btn-texto);
+  font-size: 1.05rem;
+  font-weight: 500;
+  font-style: normal;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+}
+
+.selector-ejemplos .muestra-actual .ej-titulo {
+  font-family: "Great Vibes", "Cormorant Garamond", cursive;
+  font-weight: 400;
+  font-style: normal;
+  font-size: 2.65rem;
+  letter-spacing: 0;
+}
+.selector-ejemplos .muestra-actual .ej-cuerpo,
+.selector-ejemplos .muestra-actual .ej-boton {
+  font-family: "Cormorant Garamond", Georgia, serif;
+}
+
+.selector-ejemplos .muestra-normal .ej-titulo,
+.selector-ejemplos .muestra-normal .ej-cuerpo,
+.selector-ejemplos .muestra-normal .ej-boton {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-style: normal;
+  letter-spacing: -0.01em;
+}
+.selector-ejemplos .muestra-normal .ej-titulo { font-weight: 650; font-size: 1.85rem; }
+.selector-ejemplos .muestra-normal .ej-cuerpo,
+.selector-ejemplos .muestra-normal .ej-boton { font-weight: 450; font-size: 1rem; }
+
+.selector-ejemplos .muestra-clasica .ej-titulo,
+.selector-ejemplos .muestra-clasica .ej-cuerpo,
+.selector-ejemplos .muestra-clasica .ej-boton {
+  font-family: Georgia, "Times New Roman", Times, serif;
+}
+.selector-ejemplos .muestra-clasica .ej-titulo {
+  font-weight: 700;
+  font-style: italic;
+  font-size: 2rem;
+}
+.selector-ejemplos .muestra-clasica .ej-cuerpo,
+.selector-ejemplos .muestra-clasica .ej-boton {
+  font-weight: 400;
+  font-style: normal;
+  font-size: 1.02rem;
+}
+
+.selector-ejemplos .muestra-manuscrita .ej-titulo,
+.selector-ejemplos .muestra-manuscrita .ej-boton {
+  font-family: "Great Vibes", cursive;
+  font-weight: 400;
+  font-style: normal;
+  letter-spacing: 0;
+}
+.selector-ejemplos .muestra-manuscrita .ej-titulo { font-size: 2.85rem; }
+.selector-ejemplos .muestra-manuscrita .ej-cuerpo {
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-weight: 400;
+  font-style: normal;
+}
+.selector-ejemplos .muestra-manuscrita .ej-boton {
+  font-size: 1.55rem;
+  padding: 2px 16px 6px;
+}
+
+.selector-ejemplos .muestra-serif-suave .ej-titulo,
+.selector-ejemplos .muestra-serif-suave .ej-cuerpo,
+.selector-ejemplos .muestra-serif-suave .ej-boton {
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-style: normal;
+}
+.selector-ejemplos .muestra-serif-suave .ej-titulo { font-weight: 600; font-size: 2.15rem; }
+.selector-ejemplos .muestra-serif-suave .ej-cuerpo,
+.selector-ejemplos .muestra-serif-suave .ej-boton { font-weight: 400; }

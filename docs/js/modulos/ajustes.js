@@ -5,7 +5,7 @@
   window.CartaModulos = window.CartaModulos || {};
   window.CartaModulos.ajustes = {
     nombre: "ajustes",
-    version: 17,
+    version: 18,
     montar: function (core) {
       "use strict";
       var $app = document.getElementById("app");
@@ -43,6 +43,10 @@
         for (var i = 0; i < botones.length; i++) {
           botones[i].setAttribute("aria-pressed", botones[i].getAttribute("data-letra") === actual ? "true" : "false");
         }
+        var muestras = $app.querySelectorAll(".ejemplo-letra");
+        for (var j = 0; j < muestras.length; j++) {
+          muestras[j].setAttribute("aria-pressed", muestras[j].getAttribute("data-letra") === actual ? "true" : "false");
+        }
         var msg = document.getElementById("letra-msg");
         if (!msg) return;
         if (avisar) {
@@ -57,6 +61,16 @@
         } else {
           msg.textContent = "";
         }
+      }
+
+      var FRASE_EJEMPLO = "Hoy quería decirte algo sencillo: gracias por estar, incluso en los días quietos.";
+      function htmlEjemplo(valor, nombre) {
+        return '<button type="button" class="ejemplo-letra muestra-' + valor + '" data-letra="' + valor + '" aria-pressed="false">' +
+          '<span class="ej-nombre">' + esc(nombre) + '</span>' +
+          '<span class="ej-titulo">Para ti</span>' +
+          '<span class="ej-cuerpo">' + esc(FRASE_EJEMPLO) + '</span>' +
+          '<span class="ej-boton">Abrir carta</span>' +
+          '</button>';
       }
 
       function vistaAjustes() {
@@ -87,6 +101,15 @@
           '<button type="button" class="opcion-letra" data-letra="serif-suave" aria-pressed="false">Serif suave</button>' +
           '</div>' +
           '<p class="pista" id="letra-msg" role="status" aria-live="polite"></p>' +
+          '<button type="button" class="btn sec btn-ejemplos" id="ver-ejemplos" aria-expanded="false" aria-controls="ejemplos-letra">Ver ejemplos</button>' +
+          '<div id="ejemplos-letra" class="selector-ejemplos" hidden>' +
+          '<p class="pista">La misma frase en cada letra. Toca una para usarla en toda la app.</p>' +
+          htmlEjemplo("actual", "Actual") +
+          htmlEjemplo("normal", "Normal") +
+          htmlEjemplo("clasica", "Clásica") +
+          htmlEjemplo("manuscrita", "Manuscrita") +
+          htmlEjemplo("serif-suave", "Serif suave") +
+          '</div>' +
           '<p class="pista">El modo ahorro reduce animaciones y datos. Se controla con el botón de la esquina superior izquierda.</p>' +
           '</div>' +
 
@@ -142,11 +165,22 @@
           });
         }
 
-        var opcionesLetra = $app.querySelectorAll(".opcion-letra");
+        var opcionesLetra = $app.querySelectorAll(".opcion-letra, .ejemplo-letra");
         for (var j = 0; j < opcionesLetra.length; j++) {
           opcionesLetra[j].addEventListener("click", function (ev) {
             if (core.letra) core.letra.elegir(ev.currentTarget.getAttribute("data-letra"));
             pintarLetra(true);
+          });
+        }
+
+        var btnEjemplos = document.getElementById("ver-ejemplos");
+        var panelEjemplos = document.getElementById("ejemplos-letra");
+        if (btnEjemplos && panelEjemplos) {
+          btnEjemplos.addEventListener("click", function () {
+            var abrir = panelEjemplos.hidden;
+            panelEjemplos.hidden = !abrir;
+            btnEjemplos.setAttribute("aria-expanded", abrir ? "true" : "false");
+            btnEjemplos.textContent = abrir ? "Ocultar ejemplos" : "Ver ejemplos";
           });
         }
 
