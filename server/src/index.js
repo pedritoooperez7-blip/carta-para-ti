@@ -5,6 +5,8 @@ import helmet from "helmet";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { pool, initDb } from "./db.js";
 import { bootstrap } from "./bootstrap.js";
+import { montarEntregas } from "./entregas.js";
+import { montarClaves } from "./claves.js";
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -58,7 +60,7 @@ app.use((req, res, next) => {
     res.vary("Origin");
   }
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
   res.setHeader("Cache-Control", "no-store");
   if (req.method === "OPTIONS") return res.sendStatus(204);
   next();
@@ -159,7 +161,7 @@ app.get("/api/sobres", auth, wrap(async (req, res) => {
 app.get("/api/cartas/:id", wrap(async (req, res) => {
   if (!ID_VALIDO.test(req.params.id)) return res.status(404).json({ error: "no_existe" });
   const { rows } = await pool.query(
-    `select c.id, c.usuario_id, c.destinatario, c.abre_en, c.sobre, c.whatsapp, u.usuario,
+    `select c.id, c.usuario_id, c.destinatario, c.abre_en, c.sobre, c.whatsapp, c.respuesta_a, u.usuario,
             (select count(*)::int from fotos f where f.carta_id = c.id) as fotos
      from cartas c
      join usuarios u on u.id = c.usuario_id
@@ -170,7 +172,7 @@ app.get("/api/cartas/:id", wrap(async (req, res) => {
   const c = rows[0];
   const abierta = Date.now() >= new Date(c.abre_en).getTime();
   const inicial = Array.from(String(c.usuario || "").trim())[0] || "";
-  const base = { id: c.id, destinatario: c.destinatario, abre_en: c.abre_en, abierta, inicial: inicial.toLocaleUpperCase("es"), autor: c.usuario || "" };
+  const base = { id: c.id, destinatario: c.destinatario, abre_en: c.abre_en, abierta, inicial: inicial.toLocaleUpperCase("es"), autor: c.usuario || "", respuesta_a: c.respuesta_a || null };
   // El contenido solo sale cuando la carta ya se puede abrir, o si quien pide es su autor
   // (el texto y las fotos siguen cifrados: solo se leen con la llave).
   const uid = await usuarioOpcional(req);
@@ -277,11 +279,37 @@ app.get("/api/yo", auth, wrap(async (req, res) => {
 }));
 
 app.get("/api/mis-cartas", auth, wrap(async (req, res) => {
+  // Fase 5: incluye entregas internas aún programadas (futuras) para mostrarlas en Mis cartas.
   const { rows } = await pool.query(
-    "select id, destinatario, abre_en, tipo, creado from cartas where usuario_id = $1 order by creado desc",
+    `select c.id, c.destinatario, c.abre_en, c.tipo, c.creado, c.respuesta_a,
+            coalesce((
+              select json_agg(json_build_object(
+                'id', e.id,
+                'usuario', u.usuario,
+                'programada_para', e.programada_para,
+                'estado', e.estado
+              ) order by e.programada_para)
+              from entregas e
+              join usuarios u on u.id = e.destinatario_id
+              where e.carta_id = c.id
+                and e.remitente_id = $1
+                and e.programada_para is not null
+                and e.programada_para > now()
+            ), '[]'::json) as programadas
+     from cartas c
+     where c.usuario_id = $1
+     order by c.creado desc`,
     [req.usuario.id]
   );
-  res.json(rows);
+  res.json(rows.map((r) => ({
+    id: r.id,
+    destinatario: r.destinatario,
+    abre_en: r.abre_en,
+    tipo: r.tipo,
+    creado: r.creado,
+    respuesta_a: r.respuesta_a,
+    programadas: Array.isArray(r.programadas) ? r.programadas : (r.programadas ? JSON.parse(r.programadas) : [])
+  })));
 }));
 
 app.get("/api/panel", auth, wrap(async (req, res) => {
@@ -335,15 +363,30 @@ app.post("/api/cartas", auth, wrap(async (req, res) => {
   if (!req.body?.abre_en) return res.status(400).json({ error: "fecha" });
   const abreEn = new Date(req.body.abre_en);
   if (Number.isNaN(abreEn.getTime())) return res.status(400).json({ error: "fecha" });
+
+  // Responder cartas (Fase 3): opcional. Si viene, debe ser el id de una carta que a ESTE
+  // usuario le hayan entregado (nunca una carta ajena al azar ni una propia).
+  let respuestaA = null;
+  if (req.body?.respuesta_a != null && req.body.respuesta_a !== "") {
+    const ra = String(req.body.respuesta_a);
+    if (!ID_VALIDO.test(ra)) return res.status(400).json({ error: "respuesta_a" });
+    const recibida = await pool.query(
+      "select 1 from entregas where carta_id = $1 and destinatario_id = $2",
+      [ra, req.usuario.id]
+    );
+    if (!recibida.rows[0]) return res.status(400).json({ error: "respuesta_a" });
+    respuestaA = ra;
+  }
+
   const id = crypto.randomBytes(9).toString("base64url");
 
   const client = await pool.connect();
   try {
     await client.query("begin");
     await client.query(
-      `insert into cartas (id, usuario_id, destinatario, tipo, abre_en, sobre, whatsapp)
-       values ($1, $2, $3, 'sobre', $4, $5, $6)`,
-      [id, req.usuario.id, destinatario, abreEn, JSON.stringify(req.body.sobre), whatsappRaw || null]
+      `insert into cartas (id, usuario_id, destinatario, tipo, abre_en, sobre, whatsapp, respuesta_a)
+       values ($1, $2, $3, 'sobre', $4, $5, $6, $7)`,
+      [id, req.usuario.id, destinatario, abreEn, JSON.stringify(req.body.sobre), whatsappRaw || null, respuestaA]
     );
     for (let n = 0; n < fotos.length; n++) {
       await client.query("insert into fotos (carta_id, n, pack) values ($1, $2, $3)", [id, n, JSON.stringify(fotos[n])]);
@@ -357,6 +400,10 @@ app.post("/api/cartas", auth, wrap(async (req, res) => {
   }
   res.status(201).json({ id });
 }));
+
+// Entrega interna de cartas entre usuarios (Fase 1): buscar, entregar, bandeja, estado.
+montarEntregas(app, { auth, wrap });
+montarClaves(app, { auth, wrap });
 
 app.delete("/api/cuenta", auth, wrap(async (req, res) => {
   // Borra la cuenta y, por CASCADE, sesiones, cartas y fotos asociadas.

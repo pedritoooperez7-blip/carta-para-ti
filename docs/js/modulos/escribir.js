@@ -5,7 +5,7 @@
   window.CartaModulos = window.CartaModulos || {};
   window.CartaModulos.escribir = {
     nombre: "escribir",
-    version: 16,
+    version: 17,
     montar: function (core) {
       "use strict";
       var $app = document.getElementById("app");
@@ -106,7 +106,7 @@
         if (window.QRLlave) return Promise.resolve();
         if (!promesaQR) promesaQR = new Promise(function (ok, ko) {
           var sc = document.createElement("script");
-          sc.src = "js/qr.min.js?v=18";
+          sc.src = "js/qr.min.js?v=20";
           sc.onload = ok;
           sc.onerror = function () { promesaQR = null; ko(new Error("qr")); };
           document.head.appendChild(sc);
@@ -114,10 +114,28 @@
         return promesaQR;
       }
 
+      // Responder cartas (Fase 3): recibidas.js deja este dato en sessionStorage y aquí se consume
+      // una sola vez por visita a esta vista (se borra enseguida), para que una visita normal a
+      // «Escribir» después no siga arrastrando el aviso de respuesta.
+      function leerRespuestaPendiente() {
+        try {
+          var crudo = sessionStorage.getItem("respuesta-pendiente");
+          if (!crudo) return null;
+          sessionStorage.removeItem("respuesta-pendiente");
+          var datos = JSON.parse(crudo);
+          return (datos && datos.cartaId && datos.usuario) ? datos : null;
+        } catch (x) { return null; }
+      }
+
       function vistaEscribir() {
+        var respuestaPendiente = leerRespuestaPendiente();
         $app.innerHTML =
-          '<section class="pantalla"><p class="kicker">nueva</p><h1>Escribir una carta</h1>' +
+          '<section class="pantalla"><p class="kicker">nueva</p><h1>' + (respuestaPendiente ? "Responder una carta" : "Escribir una carta") + '</h1>' +
           '<div id="pendientes" class="pendientes" hidden></div>' +
+          (respuestaPendiente
+            ? '<p class="aviso aviso-llaves">Estás respondiendo a la carta de <strong>' + esc(respuestaPendiente.usuario) + '</strong>. ' +
+              'Al crearla se enviará sola a su bandeja de «Recibidas».</p>'
+            : "") +
           '<div id="aviso-borrador" class="aviso-suave" role="status" hidden></div>' +
           '<form id="f" class="form">' +
           '<label>Para<input name="destinatario" maxlength="60" required></label>' +
@@ -135,6 +153,7 @@
           '<p class="fallo" id="err" role="alert" aria-live="assertive" hidden></p><button type="submit">Crear carta</button></form>' +
           '<div id="listo"></div></section>';
         var form = document.getElementById("f");
+        if (respuestaPendiente && !form.destinatario.value) form.destinatario.value = respuestaPendiente.usuario;
         var preview = document.getElementById("editor-preview");
         var btnPreview = document.getElementById("ver-preview");
         var archivosPreview = [];
@@ -361,7 +380,8 @@
                   sobre: armado.sobre,
                   fotos: armado.fotos,
                   whatsapp: (f.whatsapp.value || "").replace(/\D/g, "").slice(0, 20) || null,
-                  abre_en: abrir
+                  abre_en: abrir,
+                  respuesta_a: respuestaPendiente ? respuestaPendiente.cartaId : null
                 };
                 intentoTs = Date.now();
                 return api("/api/cartas", {
@@ -387,6 +407,9 @@
                   document.getElementById("listo").innerHTML =
                     '<div class="aviso aviso-compacto aviso-post-creacion">' +
                     '<h2>¡Carta creada!</h2>' +
+                    (respuestaPendiente
+                      ? '<p class="sub" id="respuesta-auto-estado">Enviando tu respuesta a ' + esc(respuestaPendiente.usuario) + '…</p>'
+                      : "") +
                     '<p class="sub aviso-critico"><strong>Importante:</strong> sin la llave nadie (ni tú) puede leer el contenido. El servidor no la tiene. Guárdala ya.</p>' +
                     '<p class="sub">' + (llaveGuardada
                       ? "La llave también quedó guardada en este navegador (solo aquí)."
@@ -400,6 +423,7 @@
                     '<p class="dato"><span class="etiqueta">Llave</span><br><code id="llave-creada">' + esc(llave) + "</code></p>" +
                     '<div class="acciones acciones-compactas">' +
                     '<button type="button" class="btn btn-copiar-enlace">Copiar enlace</button>' +
+                    '<button type="button" class="btn sec" id="enviar-usuario">Enviar a un usuario de Carta para ti</button>' +
                     '<a class="btn sec" target="_blank" rel="noopener" href="' + esc(waEnlace) + '">WhatsApp: enlace</a>' +
                     '<button type="button" class="btn sec btn-copiar-llave">Copiar llave</button>' +
                     '<a class="btn sec" target="_blank" rel="noopener" href="' + esc(waLlave) + '">WhatsApp: llave</a>' +
@@ -419,6 +443,28 @@
                     copiarTexto(llave, aviso, "Llave copiada. Envíala por separado del enlace.");
                   });
                   document.getElementById("otra-carta").addEventListener("click", function () { core.route(); });
+                  // Entrega interna (Fase 1): módulo con carga diferida. No sustituye al enlace + llave, los complementa.
+                  var btnEntrega = document.getElementById("enviar-usuario");
+                  if (btnEntrega) btnEntrega.addEventListener("click", function () {
+                    btnEntrega.disabled = true;
+                    core.cargarModulo("entregar").then(function (m) {
+                      btnEntrega.disabled = false;
+                      m.abrirModal({
+                        cartaId: res.id,
+                        nombreSobre: cuerpoEnvio.destinatario,
+                        abridor: btnEntrega,
+                        onEnviado: function (usuario) {
+                          btnEntrega.textContent = "Enviada a " + usuario + " ✓ · enviar a otro usuario";
+                          aviso.hidden = false;
+                          aviso.textContent = "Enviada a " + usuario + ". Recuerda mandarle la llave por otro canal.";
+                        }
+                      });
+                    }).catch(function (e) {
+                      btnEntrega.disabled = false;
+                      aviso.hidden = false;
+                      aviso.textContent = mensajeUsuario(e);
+                    });
+                  });
                   var btnQR = document.getElementById("qr-llave-btn");
                   if (btnQR) btnQR.addEventListener("click", function () {
                     var caja = document.getElementById("qr-llave");
@@ -450,6 +496,36 @@
                       setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
                       aviso.hidden = false;
                       aviso.textContent = "Archivo descargado. Guárdalo en un lugar seguro.";
+                    });
+                  }
+
+                  // Responder cartas (Fase 3): entrega automática al remitente, sin modal.
+                  // Mismo intento best-effort de cifrar la llave con su clave pública que en
+                  // "entregar.js"; si algo falla, se manda igual sin `llave_cifrada` (Fase 1).
+                  if (respuestaPendiente) {
+                    var destino = respuestaPendiente.usuario;
+                    var estadoResp = document.getElementById("respuesta-auto-estado");
+                    function obtenerLlaveCifrada() {
+                      if (!llave || !window.Llaves || !window.Llaves.soportado()) return Promise.resolve(null);
+                      return api("/api/usuarios/" + encodeURIComponent(destino) + "/clave-publica")
+                        .then(function (r) {
+                          if (!r || !r.clave_publica) return null;
+                          return window.Llaves.cifrarLlavePara(llave, r.clave_publica);
+                        })
+                        .catch(function () { return null; });
+                    }
+                    obtenerLlaveCifrada().then(function (llaveCifrada) {
+                      return api("/api/entregar-carta", {
+                        method: "POST",
+                        body: { carta_id: res.id, usuario: destino, mensaje: null, llave_cifrada: llaveCifrada || null }
+                      });
+                    }).then(function () {
+                      if (estadoResp) estadoResp.textContent = "Tu respuesta ya está en «Recibidas» de " + destino + ". Recuerda enviarle la llave por otro canal.";
+                    }).catch(function (e) {
+                      if (estadoResp) {
+                        estadoResp.className = "fallo";
+                        estadoResp.textContent = "Se creó la carta, pero no se pudo enviar sola a " + destino + " (" + mensajeUsuario(e) + "). Usa «Enviar a un usuario» aquí abajo.";
+                      }
                     });
                   }
                 });

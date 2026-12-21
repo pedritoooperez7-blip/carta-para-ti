@@ -5,7 +5,7 @@
   window.CartaModulos = window.CartaModulos || {};
   window.CartaModulos.miscartas = {
     nombre: "miscartas",
-    version: 16,
+    version: 19,
     montar: function (core) {
       "use strict";
       var $app = document.getElementById("app");
@@ -232,11 +232,31 @@
               var llave = mis[c.id] || "";
               var waEnlace = "https://wa.me/?text=" + encodeURIComponent("Te escribí una carta. Ábrela aquí: " + enlace);
               var waLlave = "https://wa.me/?text=" + encodeURIComponent("La llave para abrir tu carta es: " + llave);
+              var programadas = Array.isArray(c.programadas) ? c.programadas : [];
+              var htmlProg = "";
+              if (programadas.length) {
+                htmlProg = programadas.map(function (p) {
+                  var cuando = p && p.programada_para ? new Date(p.programada_para) : null;
+                  var txt = cuando && !Number.isNaN(cuando.getTime())
+                    ? cuando.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+                    : "fecha pendiente";
+                  var quien = (p && p.usuario) ? p.usuario : "un usuario";
+                  var eid = (p && p.id) ? String(p.id) : "";
+                  return '<div class="bloque-programada" data-entrega="' + esc(eid) + '">' +
+                    '<p class="etiqueta-programada">⏰ Programada para <strong>' + esc(quien) + '</strong> · <span class="prog-fecha">' + esc(txt) + '</span></p>' +
+                    '<div class="acciones acciones-compactas acciones-programada">' +
+                    '<button type="button" class="btn sec btn-reprogramar" data-id="' + esc(eid) + '">Cambiar fecha</button>' +
+                    '<button type="button" class="btn sec btn-cancelar-prog" data-id="' + esc(eid) + '">Cancelar envío</button>' +
+                    '</div></div>';
+                }).join("");
+              }
               var html =
                 '<div class="item item-propia">' +
                 '<div class="item-cabecera">' +
                 '<span class="item-nombre">' + esc(c.destinatario) + '</span>' +
-                '<small>' + textoCuba(c.abre_en) + '</small></div>';
+                '<small>' + textoCuba(c.abre_en) + '</small></div>' +
+                (c.respuesta_a ? '<p class="etiqueta-respuesta">↩ Es una respuesta a otra carta</p>' : "") +
+                htmlProg;
               if (llave) {
                 html +=
                   '<p class="dato dato-llave"><span class="etiqueta">Llave</span> <code>' + esc(llave) + '</code></p>' +
@@ -246,6 +266,7 @@
                   '<button type="button" class="btn sec btn-copiar-llave" data-llave="' + esc(llave) + '">Copiar llave</button>' +
                   '<a class="btn sec" target="_blank" rel="noopener" href="' + esc(waLlave) + '">WhatsApp: llave</a>' +
                   '<a class="btn sec" href="#/carta/' + esc(c.id) + '">Abrir carta</a>' +
+                  '<button type="button" class="btn sec btn-enviar-usuario" data-id="' + esc(c.id) + '" data-nombre="' + esc(c.destinatario || "") + '">Enviar a un usuario</button>' +
                   '<button type="button" class="btn sec btn-borrar-carta" data-id="' + esc(c.id) + '" data-nombre="' + esc(c.destinatario || "") + '">Borrar</button>' +
                   '</div>';
               } else {
@@ -253,6 +274,7 @@
                   '<p class="fallo aviso-sin-llave">No hay una llave guardada en este navegador. Sin ella no podrás abrir la vista previa; búscala donde la guardaste.</p>' +
                   '<div class="acciones acciones-compactas">' +
                   '<a class="btn sec" href="#/carta/' + esc(c.id) + '">Abrir carta</a>' +
+                  '<button type="button" class="btn sec btn-enviar-usuario" data-id="' + esc(c.id) + '" data-nombre="' + esc(c.destinatario || "") + '">Enviar a un usuario</button>' +
                   '<button type="button" class="btn sec btn-borrar-carta" data-id="' + esc(c.id) + '" data-nombre="' + esc(c.destinatario || "") + '">Borrar</button>' +
                   '</div>';
               }
@@ -274,6 +296,31 @@
               var k = ev.currentTarget.getAttribute("data-llave");
               aviso.hidden = false;
               copiarTexto(k, aviso, "Llave copiada. Envíala por separado del enlace.");
+            });
+          }
+          var botonesEnviar = $app.querySelectorAll(".btn-enviar-usuario");
+          for (var q = 0; q < botonesEnviar.length; q++) {
+            botonesEnviar[q].addEventListener("click", function (ev) {
+              var btn = ev.currentTarget;
+              btn.disabled = true;
+              core.cargarModulo("entregar").then(function (m) {
+                btn.disabled = false;
+                m.abrirModal({
+                  cartaId: btn.getAttribute("data-id"),
+                  nombreSobre: btn.getAttribute("data-nombre"),
+                  abridor: btn,
+                  onEnviado: function (usuario) {
+                    aviso.hidden = false;
+                    aviso.className = "pista";
+                    aviso.textContent = "Enviada a " + usuario + ". Recuerda mandarle la llave por otro canal.";
+                  }
+                });
+              }).catch(function (e) {
+                btn.disabled = false;
+                aviso.hidden = false;
+                aviso.className = "fallo";
+                aviso.textContent = core.mensajeUsuario(e);
+              });
             });
           }
           var botonesBorrar = $app.querySelectorAll(".btn-borrar-carta");
@@ -300,6 +347,80 @@
               });
             });
           }
+          // Fase 5: cancelar / reprogramar entregas aún futuras
+          var botonesCancelar = $app.querySelectorAll(".btn-cancelar-prog");
+          for (var cix = 0; cix < botonesCancelar.length; cix++) {
+            botonesCancelar[cix].addEventListener("click", function (ev) {
+              var btn = ev.currentTarget;
+              var eid = btn.getAttribute("data-id");
+              if (!eid) return;
+              if (!confirm("¿Cancelar este envío programado?
+
+El destinatario no recibirá la carta.")) return;
+              btn.disabled = true;
+              api("/api/mis-entregas/" + encodeURIComponent(eid), { method: "DELETE" }).then(function () {
+                var bloque = btn.closest(".bloque-programada");
+                if (bloque && bloque.parentNode) bloque.parentNode.removeChild(bloque);
+                aviso.hidden = false;
+                aviso.className = "pista";
+                aviso.textContent = "Envío programado cancelado.";
+              }).catch(function (e) {
+                btn.disabled = false;
+                aviso.hidden = false;
+                aviso.className = "fallo";
+                aviso.textContent = core.mensajeUsuario(e);
+              });
+            });
+          }
+
+          var botonesReprog = $app.querySelectorAll(".btn-reprogramar");
+          for (var rix = 0; rix < botonesReprog.length; rix++) {
+            botonesReprog[rix].addEventListener("click", function (ev) {
+              var btn = ev.currentTarget;
+              var eid = btn.getAttribute("data-id");
+              if (!eid) return;
+              var bloque = btn.closest(".bloque-programada");
+              var actualTxt = bloque ? (bloque.querySelector(".prog-fecha") || {}).textContent : "";
+              var raw = window.prompt(
+                "Nueva fecha y hora de entrega (formato local, ej. 2026-12-25 18:30).
+Debe ser futura.",
+                actualTxt || ""
+              );
+              if (raw == null) return; // canceló el prompt
+              raw = String(raw).trim();
+              if (!raw) return;
+              // Aceptamos ISO o "YYYY-MM-DD HH:MM" / datetime-local-like
+              var d = new Date(raw.replace(" ", "T"));
+              if (Number.isNaN(d.getTime()) || d.getTime() <= Date.now() + 60000) {
+                aviso.hidden = false;
+                aviso.className = "fallo";
+                aviso.textContent = "La fecha no es válida o no es futura.";
+                return;
+              }
+              btn.disabled = true;
+              api("/api/mis-entregas/" + encodeURIComponent(eid), {
+                method: "PATCH",
+                body: { programada_para: d.toISOString() }
+              }).then(function (r) {
+                btn.disabled = false;
+                var cuando = r && r.programada_para ? new Date(r.programada_para) : d;
+                var txt = cuando.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+                if (bloque) {
+                  var span = bloque.querySelector(".prog-fecha");
+                  if (span) span.textContent = txt;
+                }
+                aviso.hidden = false;
+                aviso.className = "pista";
+                aviso.textContent = "Nueva fecha: " + txt;
+              }).catch(function (e) {
+                btn.disabled = false;
+                aviso.hidden = false;
+                aviso.className = "fallo";
+                aviso.textContent = core.mensajeUsuario(e);
+              });
+            });
+          }
+
           engancharLlaves(mis);
         });
       }

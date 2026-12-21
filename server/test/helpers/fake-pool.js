@@ -19,12 +19,13 @@ function uuid() {
 
 export function crearPoolFalso() {
   const db = {
-    usuarios: [], // { id, usuario, clave_hash, creado }
+    usuarios: [], // { id, usuario, clave_hash, creado, clave_publica, clave_publica_actualizada }
     sesiones: [], // { hash, usuario_id, expira }
     cartas: [], // { id, usuario_id, destinatario, tipo, abre_en, sobre, whatsapp, creado }
     fotos: [], // { carta_id, n, pack }
     intentos_auth: [], // { clave, creado }
-    intentos_login: [] // { creado }
+    intentos_login: [], // { creado }
+    entregas: [] // { id, carta_id, remitente_id, destinatario_id, mensaje_acompanamiento, estado, fecha_envio, fecha_lectura, llave_cifrada }
   };
 
   function norm(sql) {
@@ -79,6 +80,119 @@ export function crearPoolFalso() {
     if (q.startsWith("insert into intentos_login")) {
       db.intentos_login.push({ creado: new Date().toISOString() });
       return { rows: [], rowCount: 1 };
+    }
+
+    // ---- entregas (Fase 1): rate limit con ventana variable ----
+    if (q.startsWith("select count(*)::int as total from intentos_auth")) {
+      const [clave, segundos] = params;
+      const desde = now - Number(segundos) * 1000;
+      const total = db.intentos_auth.filter((x) => x.clave === clave && new Date(x.creado).getTime() > desde).length;
+      return { rows: [{ total }] };
+    }
+
+    // ---- entregas: buscar usuarios (prefijo, sin distinguir mayúsculas, sin ti) ----
+    if (q.startsWith("select usuario from usuarios where usuario ilike")) {
+      const [patron, yoId] = params;
+      // patrón LIKE con \ como escape → expresión regular anclada
+      let re = "";
+      for (let i = 0; i < patron.length; i++) {
+        const ch = patron[i];
+        if (ch === "\\") { re += patron[++i].replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); continue; }
+        if (ch === "%") { re += ".*"; continue; }
+        if (ch === "_") { re += "."; continue; }
+        re += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      }
+      const rx = new RegExp("^" + re + "$", "i");
+      const rows = db.usuarios
+        .filter((u) => rx.test(u.usuario) && u.id !== yoId)
+        .sort((a, b) => (a.usuario < b.usuario ? -1 : a.usuario > b.usuario ? 1 : 0))
+        .slice(0, 8)
+        .map((u) => ({ usuario: u.usuario }));
+      return { rows };
+    }
+
+    // ---- claves (Fase 2): subir / consultar clave pública ----
+    if (q.startsWith("update usuarios set clave_publica = $1, clave_publica_actualizada = now()")) {
+      const [clavePublica, id] = params;
+      const u = db.usuarios.find((x) => x.id === id);
+      if (u) { u.clave_publica = clavePublica; u.clave_publica_actualizada = new Date().toISOString(); }
+      return { rows: [], rowCount: u ? 1 : 0 };
+    }
+    if (q.startsWith("select clave_publica from usuarios where usuario = $1")) {
+      const [usuario] = params;
+      const u = db.usuarios.find((x) => x.usuario === usuario);
+      return { rows: u ? [{ clave_publica: u.clave_publica ?? null }] : [] };
+    }
+
+    // ---- entregas: carta propia / usuario destino ----
+    if (q.startsWith("select id from cartas where id = $1 and usuario_id = $2")) {
+      const [id, uid] = params;
+      const c = db.cartas.find((x) => x.id === id && x.usuario_id === uid);
+      return { rows: c ? [{ id: c.id }] : [] };
+    }
+    if (q.startsWith("select id, usuario from usuarios where usuario = $1")) {
+      const [usuario] = params;
+      const u = db.usuarios.find((x) => x.usuario === usuario);
+      return { rows: u ? [{ id: u.id, usuario: u.usuario }] : [] };
+    }
+
+    // ---- entregas: crear (respeta unique carta+destinatario y remitente<>destinatario) ----
+    if (q.startsWith("insert into entregas")) {
+      const [cartaId, remitenteId, destinatarioId, mensaje, llaveCifrada] = params;
+      if (remitenteId === destinatarioId) { const e = new Error("check"); e.code = "23514"; throw e; }
+      if (!db.cartas.some((c) => c.id === cartaId)) { const e = new Error("fk"); e.code = "23503"; throw e; }
+      if (db.entregas.some((x) => x.carta_id === cartaId && x.destinatario_id === destinatarioId)) {
+        const e = new Error("entrega duplicada");
+        e.code = "23505";
+        throw e;
+      }
+      const row = {
+        id: uuid(), carta_id: cartaId, remitente_id: remitenteId, destinatario_id: destinatarioId,
+        mensaje_acompanamiento: mensaje ?? null, estado: "pendiente",
+        fecha_envio: new Date().toISOString(), fecha_lectura: null,
+        llave_cifrada: llaveCifrada ?? null // Fase 2: opcional, el servidor nunca la interpreta
+      };
+      db.entregas.push(row);
+      return { rows: [{ id: row.id, estado: row.estado, fecha_envio: row.fecha_envio }], rowCount: 1 };
+    }
+
+    // ---- entregas: bandeja ----
+    if (q.startsWith("update entregas set estado = 'entregada' where destinatario_id")) {
+      const [uid] = params;
+      let n = 0;
+      for (const e of db.entregas) {
+        if (e.destinatario_id === uid && e.estado === "pendiente") { e.estado = "entregada"; n++; }
+      }
+      return { rows: [], rowCount: n };
+    }
+    if (q.startsWith("select e.id, e.carta_id, u.usuario as remitente")) {
+      const [uid, archivadas] = params;
+      const rows = db.entregas
+        .filter((e) => e.destinatario_id === uid && (e.estado === "archivada") === !!archivadas)
+        .sort((a, b) => new Date(b.fecha_envio) - new Date(a.fecha_envio))
+        .slice(0, 100)
+        .map((e) => {
+          const u = db.usuarios.find((x) => x.id === e.remitente_id);
+          const c = db.cartas.find((x) => x.id === e.carta_id);
+          return {
+            id: e.id, carta_id: e.carta_id, remitente: u ? u.usuario : null,
+            mensaje: e.mensaje_acompanamiento, estado: e.estado, fecha_envio: e.fecha_envio,
+            fecha_lectura: e.fecha_lectura, destinatario: c.destinatario, abre_en: c.abre_en,
+            llave_cifrada: e.llave_cifrada ?? null
+          };
+        });
+      return { rows };
+    }
+
+    // ---- entregas: cambiar estado (solo el destinatario) ----
+    if (q.startsWith("update entregas set estado = case when")) {
+      const [estado, id, uid] = params;
+      const e = db.entregas.find((x) => x.id === id && x.destinatario_id === uid);
+      if (!e) return { rows: [], rowCount: 0 };
+      const antesLectura = e.fecha_lectura;
+      e.estado = estado === "entregada" && antesLectura ? "leida" : estado;
+      if (estado === "leida") e.fecha_lectura = antesLectura || new Date().toISOString();
+      return { rows: [{ id: e.id, estado: e.estado, fecha_lectura: e.fecha_lectura }], rowCount: 1 };
     }
 
     // ---- /api/hora: próxima apertura del usuario ----
@@ -213,6 +327,7 @@ export function crearPoolFalso() {
       db.sesiones = db.sesiones.filter((x) => x.usuario_id !== id);
       db.cartas = db.cartas.filter((c) => c.usuario_id !== id);
       db.fotos = db.fotos.filter((f) => !idsCartas.includes(f.carta_id));
+      db.entregas = db.entregas.filter((e) => e.remitente_id !== id && e.destinatario_id !== id && !idsCartas.includes(e.carta_id));
       return { rows: [], rowCount: antes - db.usuarios.length };
     }
     if (q.startsWith("delete from cartas where id") && q.includes("usuario_id")) {
@@ -220,6 +335,7 @@ export function crearPoolFalso() {
       const antes = db.cartas.length;
       db.cartas = db.cartas.filter((c) => !(c.id === id && c.usuario_id === uid));
       db.fotos = db.fotos.filter((f) => f.carta_id !== id || antes === db.cartas.length);
+      if (antes !== db.cartas.length) db.entregas = db.entregas.filter((e) => e.carta_id !== id);
       return { rows: [], rowCount: antes - db.cartas.length };
     }
 

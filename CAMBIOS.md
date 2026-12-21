@@ -21,6 +21,14 @@
 > (6) música ligera real (punto 8); (7) errores sin códigos técnicos en crear carta (punto 10).
 > Detalle en **RAMEN.md → "Sesión 3"**.
 
+> **Nota de la Fase 1 (entregas internas):** un usuario registrado puede enviar una carta propia a otro usuario (aparece en «Cartas recibidas»; la llave sigue yendo aparte). Detalle, API, esquema y límites en **FASE1-ENTREGAS.md**.
+
+> **Nota de la Fase 2 (apertura automática):** el destinatario de una entrega interna ya no tiene que teclear la llave si su
+> dispositivo generó un par de claves RSA-OAEP (WebCrypto) y el remitente la conocía al enviar: la llave de la carta viaja
+> también cifrada con la clave pública del destinatario (`entregas.llave_cifrada`) y se descifra sola con la clave privada
+> local (no exportable, guardada en IndexedDB; nunca sale del dispositivo). Si algo de esto no aplica, se pide la llave a
+> mano como en Fase 1 — migración suave, nada se rompe. Detalle completo en **FASE2-APERTURA-AUTOMATICA.md**.
+
 ---
 
 ## Cómo usar este paquete

@@ -1716,3 +1716,74 @@ body.letra-serif-suave h2 {
 .selector-ejemplos .muestra-serif-suave .ej-titulo { font-weight: 600; font-size: 2.15rem; }
 .selector-ejemplos .muestra-serif-suave .ej-cuerpo,
 .selector-ejemplos .muestra-serif-suave .ej-boton { font-weight: 400; }
+
+/* ===== Entrega interna de cartas (Fase 1) ===== */
+/* El modal reutiliza .panel-reporte / .panel-reporte-caja; aquí solo lo propio. */
+.panel-entrega .panel-reporte-caja { text-align: left; }
+.panel-entrega [hidden] { display: none !important; }
+.ent-resultados {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  max-height: 34vh;
+  overflow-y: auto;
+}
+.ent-resultados .btn { width: 100%; text-align: left; box-shadow: none; }
+.ent-elegido {
+  margin: 12px 0 4px;
+  padding: 8px 12px;
+  background: var(--campo-suave);
+  border: 1px solid var(--borde);
+  border-radius: 10px;
+  color: var(--texto);
+}
+#ent-enviar { width: 100%; margin-top: 8px; }
+#ent-listo { width: 100%; margin-top: 8px; }
+
+.ent-pestanas { display: flex; gap: 8px; margin: 12px 0; }
+.ent-pestanas .btn { flex: 1; box-shadow: none; }
+.ent-pestanas .btn[aria-pressed="true"] { border-color: var(--acento); color: var(--texto); background: var(--nav-activo); }
+.item-recibida.item-nueva { border-color: var(--borde-aviso); }
+.etiqueta-respuesta {
+  margin: 2px 0 8px;
+  font-size: 0.85rem;
+  color: var(--acento);
+  font-style: italic;
+}
+.etiqueta-programada {
+  margin: 2px 0 8px;
+  font-size: 0.85rem;
+  color: var(--acento);
+}
+.etiqueta-nueva {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  vertical-align: middle;
+  color: var(--btn-texto);
+  background: var(--acento);
+  border-radius: 999px;
+}
+.ent-mensaje {
+  margin: 10px 0;
+  padding: 8px 12px;
+  border-left: 2px solid var(--borde-aviso);
+  color: var(--texto);
+  font-style: italic;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Menú con 6 enlaces (con «Recibidas») o 7 (administrador): más compacto para que quepa en móviles */
+.nav.nav-muy-denso a { font-size: 0.72rem; padding: 7px 5px; }
+.nav.nav-muy-denso.nav-admin a { font-size: 0.66rem; padding: 7px 3px; }
+@media (max-width: 360px) {
+  .nav.nav-muy-denso a { font-size: 0.68rem; padding: 7px 3px; }
+  .nav.nav-muy-denso.nav-admin a { font-size: 0.62rem; padding: 7px 2px; }
+}
+.aviso.ent-aviso { word-break: normal; overflow-wrap: anywhere; }

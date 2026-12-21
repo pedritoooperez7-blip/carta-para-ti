@@ -85,7 +85,21 @@
       prohibido: "No tienes permiso para esta acción.",
       interno: "Error interno del servidor. Inténtalo más tarde.",
       foto_invalida: "No se pudo leer una de las fotos. Elige JPG o PNG.",
-      foto_grande: "Una foto es demasiado pesada. Prueba con otra."
+      foto_grande: "Una foto es demasiado pesada. Prueba con otra.",
+      // Entrega interna de cartas
+      carta: "No se pudo identificar la carta que quieres enviar.",
+      // Apertura automática (Fase 2)
+      clave_publica: "No se pudo guardar tu clave de apertura automática en este dispositivo.",
+      sin_clave_publica: "Esa persona todavía no tiene la apertura automática activada: deberás enviarle la llave como siempre.",
+      llave_cifrada: "No se pudo preparar la apertura automática para esta carta; se enviará igual.",
+      mensaje: "El mensaje es demasiado largo (máximo 280 caracteres).",
+      estado: "No se pudo actualizar la carta recibida.",
+      carta_no_encontrada: "Esa carta ya no existe o no es tuya.",
+      usuario_no_encontrado: "No encontramos a ese usuario. Búscalo de nuevo.",
+      a_ti_mismo: "No puedes enviarte una carta a ti mismo.",
+      ya_entregada: "Ya le enviaste esta carta a esa persona.",
+      programada_para: "La fecha de programación no es válida.",
+      programada_para_lejos: "Solo se puede programar hasta dentro de un año."
     };
     if (mapa[m]) return mapa[m];
     if (e.status === 429) return mapa.espera;
@@ -570,13 +584,14 @@
   function renderNav() {
     var logueado = !!sesion();
     var items = logueado
-      ? [["/", "Sobres"], ["/escribir", "Escribir"], ["/mis-cartas", "Mis cartas"], ["/ajustes", "Ajustes"], ["/ayuda", "Ayuda"]]
+      ? [["/", "Sobres"], ["/escribir", "Escribir"], ["/mis-cartas", "Mis cartas"], ["/recibidas", "Recibidas"], ["/ajustes", "Ajustes"], ["/ayuda", "Ayuda"]]
       : [["/", "Sobres"], ["/entrar", "Entrar"], ["/registro", "Registro"], ["/ayuda", "Ayuda"]];
-    if (logueado && soyAdmin) items.splice(3, 0, ["/panel", "Panel"]);
+    if (logueado && soyAdmin) items.splice(4, 0, ["/panel", "Panel"]); // entre «Recibidas» y «Ajustes»
     var actual = ruta();
     $nav.hidden = false;
     $nav.classList.toggle("nav-admin", !!(logueado && soyAdmin));
     $nav.classList.toggle("nav-denso", items.length >= 5); // con 5 o más enlaces, letra y espacios más chicos para que quepan en móviles
+    $nav.classList.toggle("nav-muy-denso", items.length >= 6); // con 6 o más (Recibidas incluida), todavía más compacto
     $nav.innerHTML = items.map(function (it) {
       return '<a href="#' + it[0] + '" class="' + ("/" + actual.split("/")[1] === it[0] || (actual === "/" && it[0] === "/") ? "on" : "") + '">' + it[1] + "</a>";
     }).join("");
@@ -769,6 +784,8 @@
           localStorage.setItem(TOKEN, r.token);
           localStorage.setItem(USUARIO, r.usuario);
           soyAdmin = !!r.admin;
+          // Fase 2: en segundo plano, sin bloquear la navegación ni poder fallar la sesión.
+          if (window.Llaves) window.Llaves.asegurar(api);
           location.hash = "#/escribir";
         })
         .catch(function (x) {
@@ -797,6 +814,8 @@
           localStorage.setItem(TOKEN, r.token);
           localStorage.setItem(USUARIO, r.usuario);
           soyAdmin = !!r.admin;
+          // Fase 2: en segundo plano, sin bloquear la navegación ni poder fallar la sesión.
+          if (window.Llaves) window.Llaves.asegurar(api);
           location.hash = "#/";
         })
         .catch(function (x) {
@@ -937,6 +956,7 @@
           '<p class="kicker-carta">una carta</p>' +
           '<h1 class="titulo-carta">' + esc(datos.titulo) + "</h1>" +
           (fechaTxt ? '<p class="fecha-carta">' + esc(fechaTxt) + "</p>" : "") +
+          (m.respuesta_a ? '<p class="etiqueta-respuesta">↩ Esta carta es una respuesta a otra</p>' : "") +
           '<div class="regla-carta"></div>' +
           (fotos.length ? '<div class="fotos-carta">' + fotos.map(function (src) { return '<img alt="" src="' + esc(src) + '">'; }).join("") + "</div>" : "") +
           '<div class="cuerpo-carta">' + datos.parrafos.map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("") + "</div>" +
@@ -1455,7 +1475,7 @@
   // Cada módulo (js/modulos/<nombre>.min.js) exporta CartaModulos[nombre].montar(core) → vistas.
   // Inicio y carta del destinatario siguen en este archivo: son el camino crítico y cargarlos aparte
   // añadiría un viaje extra en conexiones lentas.
-  var MODULOS_V = "18";
+  var MODULOS_V = "20";
   var modulosCargados = {};
   var modulosApi = {};
   function cargarModulo(nombre) {
@@ -1497,6 +1517,7 @@
       USUARIO: USUARIO,
       MIS_LLAVES: MIS_LLAVES,
       SOBRES_CACHE: SOBRES_CACHE,
+      cargarModulo: cargarModulo,
       enlaceCarta: enlaceCarta,
       textoCuba: textoCuba,
       cubaAISO: cubaAISO,
@@ -1507,6 +1528,7 @@
       leerSobres: leerSobres,
       guardarSobres: guardarSobres,
       Caja: function () { return window.Caja; },
+      Llaves: function () { return window.Llaves; },
       leerBorrador: leerBorrador,
       leerBorradorDurable: leerBorradorDurable,
       guardarBorradorCampos: guardarBorradorCampos,
@@ -1566,6 +1588,7 @@
       else if (r === "/registro") p = vistaRegistro();
       else if (r === "/escribir") p = cargarModulo("escribir").then(function (m) { return protegida(m.vistaEscribir)(); });
       else if (r === "/mis-cartas") p = cargarModulo("miscartas").then(function (m) { return protegida(m.vistaMisCartas)(); });
+      else if (r === "/recibidas") p = cargarModulo("recibidas").then(function (m) { return protegida(m.vistaRecibidas)(); });
       else if (r === "/ajustes") p = cargarModulo("ajustes").then(function (m) { return protegida(m.vistaAjustes)(); });
       else if (r === "/panel") p = cargarModulo("ajustes").then(function (m) { return protegida(m.vistaPanel)(); });
       else if (r === "/ayuda") p = cargarModulo("ayuda").then(function (m) { return m.vistaAyuda(); });
@@ -1707,6 +1730,9 @@
   window.addEventListener("hashchange", route);
   asegurarCielo();
   actualizarEstadoRed();
+  // Fase 2: si ya hay sesión en este dispositivo (recarga, cuenta creada antes de esta fase…),
+  // se asegura el par de claves sin bloquear el arranque ni la primera ruta.
+  if (sesion() && window.Llaves) window.Llaves.asegurar(api);
   route();
   colaCargar(); // carga las cartas pendientes de envíos anteriores y reintenta si hay red
 })();

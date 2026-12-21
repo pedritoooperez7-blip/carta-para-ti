@@ -36,9 +36,13 @@ Cada carta tiene su propia fecha (`abre_en`). Al crear una carta es **obligatori
 - En la página de inicio se muestra la cuenta atrás de la carta que se abre **más pronto**.
 - El endpoint `GET /api/hora` devuelve la hora del servidor y, si hay sesión, la próxima fecha de apertura del usuario.
 
+## Entrega interna de cartas
+
+Un usuario registrado puede enviar una de sus cartas a otro usuario (`POST /api/entregar-carta`, `GET /api/usuarios/buscar`, `GET /api/cartas-recibidas`, `PATCH /api/entregas/:id`). La carta sigue cifrada y el destinatario sigue necesitando la llave. Ver `FASE1-ENTREGAS.md`.
+
 ## Rate limiting
 
-Los intentos de login y registro se limitan con PostgreSQL (tabla `intentos_auth`): máximo 5 intentos por clave (IP o usuario) en 15 minutos. Sobrevive a reinicios y a varias instancias.
+Los intentos de login y registro se limitan con PostgreSQL (tabla `intentos_auth`): máximo 5 intentos por clave (IP o usuario) en 15 minutos. Sobrevive a reinicios y a varias instancias. La búsqueda de usuarios (30/min) y el envío de cartas (15/hora) usan la misma tabla con límites por usuario.
 
 ## Desarrollo
 

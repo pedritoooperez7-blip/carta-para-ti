@@ -14,7 +14,9 @@ const MIN = {
   "js/modulos/escribir.min.js": 8000,
   "js/modulos/miscartas.min.js": 6000,
   "js/modulos/ajustes.min.js": 3000,
-  "js/modulos/ayuda.min.js": 3000
+  "js/modulos/ayuda.min.js": 3000,
+  "js/modulos/entregar.min.js": 3000,
+  "js/modulos/recibidas.min.js": 3000
 };
 
 test("los bundles minificados existen y no son placeholders", () => {
@@ -29,6 +31,8 @@ test("los bundles contienen su código actual (min.js al día con la fuente)", (
   assert.match(leer("js/modulos/miscartas.min.js"), /vistaMisCartas/);
   assert.match(leer("js/modulos/ajustes.min.js"), /vistaAjustes/);
   assert.match(leer("js/modulos/ayuda.min.js"), /vistaAyuda/);
+  assert.match(leer("js/modulos/entregar.min.js"), /abrirModal/);
+  assert.match(leer("js/modulos/recibidas.min.js"), /vistaRecibidas/);
   assert.match(leer("js/qr.min.js"), /QRLlave/);
   assert.match(leer("js/app.min.js"), /CartaCore/);
 });
@@ -49,7 +53,7 @@ test("la versión ?v= coincide entre index.html, service worker y el cargador de
   assert.match(sw, new RegExp('CACHE_PREFIX \\+ "v' + vApp + '"'));
   assert.match(app, new RegExp('MODULOS_V = "' + vApp + '"'));
   assert.match(leer("js/modulos/escribir.js"), new RegExp("qr\\.min\\.js\\?v=" + vApp));
-  for (const m of ["escribir", "miscartas", "ajustes", "ayuda"]) {
+  for (const m of ["escribir", "miscartas", "ajustes", "ayuda", "entregar", "recibidas"]) {
     assert.match(sw, new RegExp("modulos/" + m + "\\.min\\.js\\?v=" + vApp), `SW no precachea ${m}`);
   }
 });
@@ -127,4 +131,41 @@ test("página de ayuda: ruta #/ayuda con módulo propio, secciones obligatorias,
   assert.match(lazy, /modulos\/ayuda\.min\.js/);
   const shell = /const SHELL_URLS = \[([\s\S]*?)\];/.exec(sw)[1];
   assert.ok(!/ayuda/.test(shell));
+});
+
+test("entrega interna (Fase 1): menú, ruta, botón post-creación, módulos opcionales y PATCH en CORS", () => {
+  const app = leer("js/app.js");
+  const escribir = leer("js/modulos/escribir.js");
+  const miscartas = leer("js/modulos/miscartas.js");
+  const sw = leer("service-worker.js");
+  const css = leer("css/app.css");
+  const index = readFileSync(join(docs, "..", "server", "src", "index.js"), "utf8");
+  // menú (con sesión): «Recibidas» entre «Mis cartas» y «Ajustes»; el Panel de admin va justo antes de «Ajustes»
+  assert.ok(app.includes('["/mis-cartas", "Mis cartas"], ["/recibidas", "Recibidas"], ["/ajustes", "Ajustes"]'), "falta Recibidas en el menú");
+  assert.match(app, /items\.splice\(4, 0, \["\/panel", "Panel"\]\)/);
+  // ruta protegida con carga diferida; el módulo de envío se expone vía CartaCore.cargarModulo
+  assert.match(app, /r === "\/recibidas"\) p = cargarModulo\("recibidas"\)\.then\(function \(m\) \{ return protegida\(m\.vistaRecibidas\)\(\); \}\)/);
+  assert.match(app, /cargarModulo: cargarModulo,/);
+  // botón en la pantalla post-creación (y en Mis cartas) que abre el modal sin tocar enlace + llave
+  assert.match(escribir, /id="enviar-usuario">Enviar a un usuario de Carta para ti</);
+  assert.match(escribir, /cargarModulo\("entregar"\)/);
+  assert.match(escribir, /btn-copiar-enlace/);
+  assert.match(escribir, /btn-copiar-llave/);
+  assert.match(miscartas, /btn-enviar-usuario/);
+  // los módulos nuevos van con los opcionales del service worker (no se descargan en modo ahorro)
+  const lazy = /const LAZY_URLS = \[([\s\S]*?)\];/.exec(sw)[1];
+  const shell = /const SHELL_URLS = \[([\s\S]*?)\];/.exec(sw)[1];
+  for (const m of ["entregar", "recibidas"]) {
+    assert.match(lazy, new RegExp("modulos/" + m + "\\.min\\.js"));
+    assert.ok(!new RegExp(m).test(shell));
+  }
+  // sin PATCH en Access-Control-Allow-Methods, el navegador bloquea PATCH /api/entregas/:id entre orígenes
+  assert.match(index, /Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS"/);
+  assert.match(index, /montarEntregas\(app, \{ auth, wrap \}\)/);
+  // estilos propios y menú compacto con 6/7 enlaces
+  assert.match(css, /\.ent-resultados/);
+  assert.match(css, /\.nav\.nav-muy-denso/);
+  // el modal no usa innerHTML con datos del servidor para los nombres de usuario
+  const entregar = leer("js/modulos/entregar.js");
+  assert.match(entregar, /b\.textContent = u\.usuario/);
 });

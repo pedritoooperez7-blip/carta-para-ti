@@ -17,11 +17,14 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ARCHIVOS = [
   ["docs/js/app.js", "docs/js/app.min.js", 20000],
   ["docs/js/caja.js", "docs/js/caja.min.js", 1500],
+  ["docs/js/llaves.js", "docs/js/llaves.min.js", 1500],
   ["docs/js/qr.js", "docs/js/qr.min.js", 3000],
   ["docs/js/modulos/escribir.js", "docs/js/modulos/escribir.min.js", 8000],
   ["docs/js/modulos/miscartas.js", "docs/js/modulos/miscartas.min.js", 6000],
   ["docs/js/modulos/ajustes.js", "docs/js/modulos/ajustes.min.js", 3000],
-  ["docs/js/modulos/ayuda.js", "docs/js/modulos/ayuda.min.js", 3000]
+  ["docs/js/modulos/ayuda.js", "docs/js/modulos/ayuda.min.js", 3000],
+  ["docs/js/modulos/entregar.js", "docs/js/modulos/entregar.min.js", 3000],
+  ["docs/js/modulos/recibidas.js", "docs/js/modulos/recibidas.min.js", 3000]
 ];
 
 function minify([inputRel, outputRel, minFuente]) {
