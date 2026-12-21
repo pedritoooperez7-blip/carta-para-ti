@@ -354,9 +354,7 @@
               var btn = ev.currentTarget;
               var eid = btn.getAttribute("data-id");
               if (!eid) return;
-              if (!confirm("¿Cancelar este envío programado?
-
-El destinatario no recibirá la carta.")) return;
+              if (!confirm("¿Cancelar este envío programado?\n\nEl destinatario no recibirá la carta.")) return;
               btn.disabled = true;
               api("/api/mis-entregas/" + encodeURIComponent(eid), { method: "DELETE" }).then(function () {
                 var bloque = btn.closest(".bloque-programada");
@@ -382,8 +380,7 @@ El destinatario no recibirá la carta.")) return;
               var bloque = btn.closest(".bloque-programada");
               var actualTxt = bloque ? (bloque.querySelector(".prog-fecha") || {}).textContent : "";
               var raw = window.prompt(
-                "Nueva fecha y hora de entrega (formato local, ej. 2026-12-25 18:30).
-Debe ser futura.",
+                "Nueva fecha y hora de entrega (formato local, ej. 2026-12-25 18:30). Debe ser futura.",
                 actualTxt || ""
               );
               if (raw == null) return; // canceló el prompt
